@@ -393,7 +393,10 @@ class TransferaseTransferringPhosphorusContainingGroups(Transferase):
             participant.chebi_id != CHEBI_HISTIDYL_PROTEIN
             and participant.polymer_type != "protein"
             and participant.location == "in"
-            and "phosphate" in (participant.name or "").lower()
+            and TransferaseTransferringPhosphorusContainingGroups._phosphorus_count(
+                participant
+            )
+            > 0
             for participant in reaction.right_participants
         )
 
@@ -537,8 +540,25 @@ class TransferaseTransferringPhosphorusContainingGroups(Transferase):
         """Return true for non-cofactor participants in generic phosphotransfer."""
         if participant.chebi_id in PHOSPHORUS_TRANSFER_SPECTATOR_IDS:
             return False
-        name = (participant.name or "").lower()
-        return "coa" not in name and "coenzyme a" not in name
+        return not TransferaseTransferringPhosphorusContainingGroups._is_coa_like(
+            participant
+        )
+
+    @classmethod
+    def _is_coa_like(cls, participant: Participant) -> bool:
+        """Return true for CoA-like thioester cofactors by structure."""
+        mol = participant.get_mol()
+        if mol is None:
+            return False
+        has_sulfur = any(atom.GetAtomicNum() == 16 for atom in mol.GetAtoms())
+        has_large_carbon_skeleton = (
+            sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6) >= 15
+        )
+        return (
+            has_sulfur
+            and has_large_carbon_skeleton
+            and cls._phosphorus_count(participant) >= 2
+        )
 
     @staticmethod
     def _phosphorus_count(participant: Participant) -> int:

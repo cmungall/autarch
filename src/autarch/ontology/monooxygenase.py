@@ -35,8 +35,19 @@ CHEBI_CO2 = "CHEBI:16526"
 CHEBI_TETRAHYDROBIOPTERIN = "CHEBI:59560"
 CHEBI_4A_HYDROXY_TETRAHYDROBIOPTERIN = "CHEBI:15642"
 
-# Bioluminescent luciferase substrates represented in RHEA labels.
-LUCIFERIN_SUBSTRATE_MARKERS = ("luciferin", "coelenterazine")
+CHEBI_2_OXOGLUTARATE = "CHEBI:16810"
+CHEBI_SUCCINATE = "CHEBI:15741"
+CHEBI_SUCCINATE_ALT = "CHEBI:30031"
+CHEBI_BILIRUBIN_IXALPHA = "CHEBI:57977"
+CHEBI_BILIVERDIN_IXALPHA = "CHEBI:57991"
+
+LUCIFERIN_SUBSTRATE_CHEBIS = {
+    "CHEBI:58038",
+    "CHEBI:16531",
+    "CHEBI:58229",
+    "CHEBI:2311",
+    "CHEBI:58006",
+}
 
 ORGANIC_OXYGEN_GAIN_SPECTATORS = {
     CHEBI_O2,
@@ -96,12 +107,6 @@ class Monooxygenase(Oxidoreductase):
         3. Must incorporate oxygen into substrate (not just remove H)
         4. Look for characteristic oxygenation patterns
         """
-        # Use RHEA label for pattern matching (not p.name which has ChEBI generic names)
-        label_lower = reaction.label.lower() if reaction.label else ""
-        label_parts = label_lower.split("=")
-        substrate_str = label_parts[0] if label_parts else ""
-        product_str = label_parts[1] if len(label_parts) > 1 else ""
-
         # First check if it's an oxidoreductase
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
@@ -124,7 +129,7 @@ class Monooxygenase(Oxidoreductase):
                 is_member=False, explanation="No molecular oxygen - not monooxygenase"
             )
 
-        if _has_luciferin_oxygenation_context(reaction, substrate_str, product_str):
+        if _has_luciferin_oxygenation_context(reaction):
             return ClassificationResult(
                 is_member=True,
                 explanation="Monooxygenase: luciferin-type light-emitting oxygenation",
@@ -238,21 +243,14 @@ class Monooxygenase(Oxidoreductase):
         # Exclude 2-oxoglutarate-dependent dioxygenases (EC 1.14.11.x)
         # These are dioxygenases (GO:0016706), not monooxygenases (GO:0004497)
         # Pattern: substrate + 2-oxoglutarate + O2 → product + succinate + CO2
-        CHEBI_2_OXOGLUTARATE = "CHEBI:16810"  # 2-oxoglutarate/alpha-ketoglutarate
-        CHEBI_SUCCINATE = "CHEBI:15741"  # succinate
-        has_2_oxoglutarate = (
-            any(p.chebi_id == CHEBI_2_OXOGLUTARATE for p in reaction.left_participants)
-            or "oxoglutarate" in substrate_str
+        has_2_oxoglutarate = any(
+            p.chebi_id == CHEBI_2_OXOGLUTARATE for p in reaction.left_participants
         )
-        has_succinate = (
-            any(p.chebi_id == CHEBI_SUCCINATE for p in reaction.right_participants)
-            or "succinate" in product_str
+        has_succinate = any(
+            p.chebi_id in {CHEBI_SUCCINATE, CHEBI_SUCCINATE_ALT}
+            for p in reaction.right_participants
         )
-        has_co2 = (
-            any(p.chebi_id == CHEBI_CO2 for p in reaction.right_participants)
-            or "co2" in product_str
-            or "carbon dioxide" in product_str
-        )
+        has_co2 = any(p.chebi_id == CHEBI_CO2 for p in reaction.right_participants)
         if has_2_oxoglutarate and has_succinate and has_co2:
             return ClassificationResult(
                 is_member=False,
@@ -260,8 +258,10 @@ class Monooxygenase(Oxidoreductase):
             )
 
         # Exclude bilirubin oxidases (EC 1.3.3.5) - oxidizes bilirubin without O incorporation
-        bilirubin_patterns = ["bilirubin", "biliverdin"]
-        has_bilirubin = any(pat in label_lower for pat in bilirubin_patterns)
+        has_bilirubin = any(
+            participant.chebi_id in {CHEBI_BILIRUBIN_IXALPHA, CHEBI_BILIVERDIN_IXALPHA}
+            for participant in reaction.left_participants + reaction.right_participants
+        )
         if has_bilirubin:
             return ClassificationResult(
                 is_member=False,
@@ -290,17 +290,14 @@ class Monooxygenase(Oxidoreductase):
         return ClassificationResult(is_member=True, explanation=explanation)
 
 
-def _has_luciferin_oxygenation_context(
-    reaction: Reaction, substrate_str: str, product_str: str
-) -> bool:
-    """Return True for light-emitting luciferin/coelenterazine oxygenations."""
-    if "hnu" not in product_str:
-        return False
-    if not any(marker in substrate_str for marker in LUCIFERIN_SUBSTRATE_MARKERS):
-        return False
+def _has_luciferin_oxygenation_context(reaction: Reaction) -> bool:
+    """Return True for known luciferase substrate oxygenations."""
     return any(
+        participant.chebi_id in LUCIFERIN_SUBSTRATE_CHEBIS
+        for participant in reaction.left_participants
+    ) and any(
         participant.chebi_id == CHEBI_CO2 for participant in reaction.right_participants
-    ) or ("co2" in product_str or "carbon dioxide" in product_str)
+    )
 
 
 def _has_tetrahydrobiopterin_hydroxylase_context(reaction: Reaction) -> bool:

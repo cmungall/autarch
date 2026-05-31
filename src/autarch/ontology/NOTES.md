@@ -11411,6 +11411,78 @@ Performance checks:
     complexity report, then exited with the pre-existing complexity-metrics
     matching error for protein/residual classes.
 
+## 2026-05-30: Remove runtime chemical-name substring guards
+
+Cleaned up the parent classifier improvements to remove runtime dependency on
+RHEA labels or participant chemical-name substrings. The remaining contextual
+guards in this slice are ChEBI-identified participants, wildcard/generic
+participant SMILES, or structural SMARTS/RDKit predicates.
+
+Changed rules:
+- `Hydrolase` no longer concatenates product names to recognize ammonia-lyase,
+  pyruvate, CO2, or aldehyde contexts. The exclusions now use ChEBI pyruvate
+  and CO2, an alpha-keto-acid SMARTS, the existing aldehyde helper, and
+  structural leaving-product features.
+- `Monooxygenase` no longer parses `reaction.label` for luciferin,
+  2-oxoglutarate/succinate/CO2, or bilirubin/biliverdin context. Those are now
+  ChEBI-vocabulary checks.
+- The paired-donor oxygenase parent no longer looks for `AH2`, `A`,
+  luciferin, `hnu`, or CO2 text. Generic donor/acceptor rows use ChEBI or
+  wildcard SMILES, and the Latia luciferin fallback is a ChEBI pair.
+- The CH-CH oxidoreductase parent no longer uses `reaction.label` to infer
+  condensation, methylation, or hydrogenation-state changes. Condensation and
+  SAM methylation exclusions are ChEBI-vocabulary checks; the only generic
+  non-structural CH-CH fallback retained is an explicit ChEBI redox pair.
+- The phosphorus-transfer parent no longer searches participant names for
+  phosphate or CoA. It uses phosphorus atom counts and a CoA-like structural
+  predicate.
+
+I deliberately did not recover `RHEA:11376` with a broad hydrogen-count
+heuristic. A prototype structural hydrogen-count replacement picked up many
+additional rows but had a wider false-positive surface than the previous
+label-only evidence, so the conservative ChEBI/SMARTS boundary is preferable.
+
+Focused checks after cleanup:
+- `uv run autarch eval Hydrolase --verbose`
+  - TP=448, FP=15, FN=60, precision=0.968, recall=0.882, F1=0.923
+- `uv run autarch eval Monooxygenase --verbose`
+  - TP=193, FP=28, FN=6, precision=0.873, recall=0.970, F1=0.919
+- `uv run autarch eval ActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygen --verbose`
+  - TP=262, FP=7, FN=10, precision=0.974, recall=0.963, F1=0.969
+- `uv run autarch eval OxidoreductaseActingOnTheCHCHGroupOfDonors --verbose`
+  - TP=102, FP=15, FN=7, precision=0.872, recall=0.936, F1=0.903
+- `uv run autarch eval TransferaseTransferringPhosphorusContainingGroups --verbose`
+  - TP=265, FP=4, FN=2, precision=0.985, recall=0.993, F1=0.989
+
+Aggregate check:
+- `uv run autarch eval-all`
+  - macro precision=0.903, macro recall=0.939, macro F1=0.916
+  - micro precision=0.926, micro recall=0.940, micro F1=0.933
+  - totals TP=14855, FP=1190, FN=954 across 448 evaluated classes
+
+Complexity/LoC check against the previous commit for the five edited
+classifiers:
+- file LOC: +22
+- source LOC: +23
+- `check_membership_impl` LOC: -8
+- cyclomatic complexity: -8
+- `if` statements: -2
+- composite complexity score: -1.1
+- ChEBI ID count: +15, reflecting replacement of name substrings with
+  vocabulary identifiers
+
+Validation:
+- AST audit over the edited classifiers found no `.name` or `.label` attribute
+  access.
+- Regex audit found no remaining runtime `reaction.label`, `participant.name`,
+  `product_str`, `substrate_str`, `label_lower`, or normalized-name helpers in
+  the edited classifiers.
+- `uv run ruff check ...` passed for the edited classifiers and focused tests.
+- `uv run ruff format --check ...` passed after formatting the edited
+  classifiers.
+- `uv run mypy ...` passed for the edited classifiers and focused tests.
+- Focused pytest suite passed: 114 tests.
+
 ## 2026-05-11: Paired-donor oxygenase parent donor fallbacks
 
 Added a small fallback layer to the broad EC 1.14 parent after explicit child

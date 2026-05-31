@@ -15,9 +15,12 @@ from rdkit import Chem
 from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.oxidoreductase import Oxidoreductase
 from autarch.molecules import (
+    CHEBI_CO2,
+    CHEBI_COA,
     CHEBI_H2O,
     CHEBI_H2O2,
     CHEBI_H_PLUS,
+    CHEBI_MALONYL_COA,
     CHEBI_NAD_PLUS,
     CHEBI_NADH,
     CHEBI_NADP_PLUS,
@@ -26,6 +29,8 @@ from autarch.molecules import (
     CHEBI_FADH2,
     CHEBI_FMN,
     CHEBI_O2,
+    CHEBI_SAH,
+    CHEBI_SAM,
 )
 from autarch.moiety import Moiety, is_aldehyde
 from autarch.ontology.oxidoreductase_acting_on_the_ch_ch_group_of_donors_iron_sulfur_protein_as_acceptor import (
@@ -40,6 +45,10 @@ CHEBI_FUMARATE = "CHEBI:29806"
 CHEBI_FUMARATE_ALT = "CHEBI:18012"
 CHEBI_SUCCINATE = "CHEBI:30031"
 CHEBI_SUCCINATE_ALT = "CHEBI:15741"
+CHEBI_R_METHYLMALONYL_COA = "CHEBI:57326"
+CHEBI_S_METHYLMALONYL_COA = "CHEBI:57327"
+CHEBI_TRNA_DIHYDROURIDINE_20B = "CHEBI:74443"
+CHEBI_TRNA_URIDINE_20B = "CHEBI:65315"
 
 
 class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
@@ -90,7 +99,7 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
         2. Require NAD(P)/flavin redox cofactor conversion
         3. Detect CH-CH chemistry structurally:
            - change in unsaturated C-C bond count across substrate/product sides
-           - label-backed hydrogenation-state change for generic structures
+           - ChEBI-backed generic polymer redox pairs when structures are absent
         4. Exclude pure CH-OH (alcohol <-> carbonyl) signatures without CH-CH evidence
         """
         iron_sulfur_result = OxidoreductaseActingOnTheCHCHGroupOfDonorsIronSulfurProteinAsAcceptor().check_membership(
@@ -124,6 +133,12 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
                     "CH-CH oxidoreductase: fumarate/succinate acceptor pair "
                     "with donor C-C unsaturation change"
                 ),
+            )
+
+        if self._has_explicit_chch_redox_pair(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="CH-CH oxidoreductase: explicit ChEBI redox pair",
             )
 
         # First check if it's an oxidoreductase
@@ -168,8 +183,7 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
                 explanation="No NAD/NADP/FAD redox cofactor conversion detected",
             )
 
-        label_lower = reaction.label.lower() if reaction.label else ""
-        if self._has_condensation_or_methylation_context(label_lower):
+        if self._has_condensation_or_methylation_context(reaction):
             return ClassificationResult(
                 is_member=False,
                 explanation=(
@@ -220,15 +234,13 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
             )
 
         # Structural CH-CH evidence:
-        # 1) net change in unsaturated C-C bond counts across sides, including
-        #    aromatic C-C bonds for dihydro-to-aromatic oxidations, or
-        # 2) label-backed hydrogenation-state changes for generic structures.
+        # Net change in unsaturated C-C bond counts across sides, including
+        # aromatic C-C bonds for dihydro-to-aromatic oxidations.
         left_cc_double_bonds = self._count_cc_double_bonds(left_non_spectators)
         right_cc_double_bonds = self._count_cc_double_bonds(right_non_spectators)
         has_cc_interconversion = left_cc_double_bonds != right_cc_double_bonds
-        has_hydrogenation_label = self._has_hydrogenation_state_label(reaction)
 
-        if not (has_cc_interconversion or has_hydrogenation_label):
+        if not has_cc_interconversion:
             return ClassificationResult(
                 is_member=False,
                 explanation="No structural CH-CH interconversion signature detected",
@@ -314,7 +326,22 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
 
         return cls._count_cc_double_bonds(left_core) != cls._count_cc_double_bonds(
             right_core
-        ) or cls._has_hydrogenation_state_label(reaction)
+        )
+
+    @staticmethod
+    def _has_explicit_chch_redox_pair(reaction: Reaction) -> bool:
+        """Detect curated ChEBI polymer redox pairs without structural SMILES."""
+        left_ids = {participant.chebi_id for participant in reaction.left_participants}
+        right_ids = {
+            participant.chebi_id for participant in reaction.right_participants
+        }
+        return (
+            CHEBI_TRNA_DIHYDROURIDINE_20B in left_ids
+            and CHEBI_TRNA_URIDINE_20B in right_ids
+        ) or (
+            CHEBI_TRNA_URIDINE_20B in left_ids
+            and CHEBI_TRNA_DIHYDROURIDINE_20B in right_ids
+        )
 
     @staticmethod
     def _organic_core_participants(
@@ -334,17 +361,23 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
         return core
 
     @staticmethod
-    def _has_condensation_or_methylation_context(label_lower: str) -> bool:
+    def _has_condensation_or_methylation_context(reaction: Reaction) -> bool:
         """Reject multi-step construction contexts adjacent to CH-CH redox."""
+        left_ids = {participant.chebi_id for participant in reaction.left_participants}
+        right_ids = {
+            participant.chebi_id for participant in reaction.right_participants
+        }
+        acyl_chain_extenders = {
+            CHEBI_MALONYL_COA,
+            CHEBI_R_METHYLMALONYL_COA,
+            CHEBI_S_METHYLMALONYL_COA,
+        }
         has_malonyl_condensation = (
-            ("malonyl-coa" in label_lower or "methylmalonyl-coa" in label_lower)
-            and " co2" in label_lower
-            and " coa" in label_lower
+            bool(left_ids & acyl_chain_extenders)
+            and CHEBI_CO2 in right_ids
+            and CHEBI_COA in right_ids
         )
-        has_sam_methylation = (
-            "s-adenosyl-l-methionine" in label_lower
-            and "s-adenosyl-l-homocysteine" in label_lower
-        )
+        has_sam_methylation = CHEBI_SAM in left_ids and CHEBI_SAH in right_ids
         return has_malonyl_condensation or has_sam_methylation
 
     @classmethod
@@ -366,32 +399,6 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonors(Oxidoreductase):
                     ):
                         count += max(participant.count, 1)
         return count
-
-    @staticmethod
-    def _has_hydrogenation_state_label(reaction: Reaction) -> bool:
-        """Detect named dihydro/dehydro interconversions for generic structures."""
-        label = reaction.label.lower() if reaction.label else ""
-        if "=" not in label:
-            return False
-        left_label, right_label = label.split("=", maxsplit=1)
-        left_reduced = OxidoreductaseActingOnTheCHCHGroupOfDonors._has_reduced_label(
-            left_label
-        )
-        right_reduced = OxidoreductaseActingOnTheCHCHGroupOfDonors._has_reduced_label(
-            right_label
-        )
-        left_dehydro = "dehydro" in left_label
-        right_dehydro = "dehydro" in right_label
-        return left_reduced != right_reduced or left_dehydro != right_dehydro
-
-    @staticmethod
-    def _has_reduced_label(label_part: str) -> bool:
-        """Return true for dihydro/tetrahydro names, excluding dihydroxy."""
-        hydrogenation_markers = ("dihydro", "tetrahydro", "hexahydro")
-        return any(
-            marker in label_part and f"{marker}xy" not in label_part
-            for marker in hydrogenation_markers
-        )
 
     @classmethod
     def _has_aldehyde_to_acyl_redox(

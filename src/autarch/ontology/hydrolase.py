@@ -21,7 +21,10 @@ hydrolysis reactions to be rejected.
 
 from typing import ClassVar, Optional
 
+from rdkit import Chem
+
 from autarch.datamodel import ClassificationResult, Participant, Reaction
+from autarch.moiety import is_aldehyde
 from autarch.ontology.reaction import ReactionClass
 from autarch.pattern_dsl import var, optional, match_patterns
 from autarch.molecules import (
@@ -36,23 +39,9 @@ from autarch.molecules import (
 )
 
 WATER_SMILES = {"O", "[H]O[H]", "[OH2]", "O([H])[H]"}
-AMMONIA_LYASE_LEAVING_MARKERS = (
-    "chloride",
-    "hydrogen sulfide",
-    "hydrosulfide",
-    "indole",
-    "l-cysteine",
-    "methanethiol",
-    "phenol",
-    "phosphate",
-    "s-sulfanyl",
-    "selenocysteine",
-    "sulfate",
-    "sulfide",
-    "sulfite",
-)
-KETO_LYASE_PRODUCT_MARKERS = ("2-oxo", "acetaldehyde", "pyruvate")
+CHEBI_PYRUVATE = "CHEBI:15361"
 LYASE_LEAVING_ATOM_SYMBOLS = {"Br", "Cl", "F", "I", "P", "S", "Se"}
+ALPHA_KETO_ACID_PATTERN = Chem.MolFromSmarts("[#6][CX3](=O)[CX3](=O)[O-,O]")
 
 
 class Hydrolase(ReactionClass):
@@ -131,21 +120,22 @@ def _excluded_hydrolase_context(reaction: Reaction) -> str | None:
     if reaction.is_transport_reaction():
         return "Transport reaction - not simple hydrolase chemistry"
 
-    product_text = _side_text(reaction.right_participants)
-    if _is_ammonia_lyase_like(reaction, product_text):
+    if _is_ammonia_lyase_like(reaction):
         return "Ammonia-lyase-style elimination, not hydrolase"
-    if _is_decarboxylating_hydration_like(reaction, product_text):
+    if _is_decarboxylating_hydration_like(reaction):
         return "Decarboxylating hydration/lyase context, not hydrolase"
-    if _is_pyruvate_forming_aldol_like(reaction, product_text):
+    if _is_pyruvate_forming_aldol_like(reaction):
         return "Pyruvate-forming aldol/lyase context, not hydrolase"
     return None
 
 
-def _is_ammonia_lyase_like(reaction: Reaction, product_text: str) -> bool:
+def _is_ammonia_lyase_like(reaction: Reaction) -> bool:
     """Detect amino-acid lyase-style water reactions that release ammonium."""
     if not _has_participant_id(reaction.right_participants, {CHEBI_NH3, CHEBI_NH4}):
         return False
-    if not any(marker in product_text for marker in KETO_LYASE_PRODUCT_MARKERS):
+    if not any(
+        _is_keto_product(participant) for participant in reaction.right_participants
+    ):
         return False
     has_leaving_product = any(
         _is_structural_lyase_leaving_product(participant)
@@ -154,23 +144,22 @@ def _is_ammonia_lyase_like(reaction: Reaction, product_text: str) -> bool:
     return has_leaving_product or _ammonium_count(reaction) > 1
 
 
-def _is_decarboxylating_hydration_like(reaction: Reaction, product_text: str) -> bool:
+def _is_decarboxylating_hydration_like(reaction: Reaction) -> bool:
     """Detect pyruvate plus CO2 lyase rows that happen to include water."""
-    return "pyruvate" in product_text and (
-        _has_participant_id(reaction.right_participants, {CHEBI_CO2})
-        or "carbon dioxide" in product_text
-        or "co2" in product_text
+    return _has_participant_id(
+        reaction.right_participants, {CHEBI_PYRUVATE}
+    ) and _has_participant_id(
+        reaction.right_participants,
+        {CHEBI_CO2},
     )
 
 
-def _is_pyruvate_forming_aldol_like(reaction: Reaction, product_text: str) -> bool:
+def _is_pyruvate_forming_aldol_like(reaction: Reaction) -> bool:
     """Detect aldol/lyase rows that split a substrate to pyruvate plus aldehyde."""
-    if "pyruvate" not in product_text:
+    if not _has_participant_id(reaction.right_participants, {CHEBI_PYRUVATE}):
         return False
     return any(
-        "aldehyde" in _participant_name(participant)
-        or "formyl" in _participant_name(participant)
-        for participant in reaction.right_participants
+        _is_aldehyde_product(participant) for participant in reaction.right_participants
     )
 
 
@@ -179,9 +168,6 @@ def _is_structural_lyase_leaving_product(participant: Participant) -> bool:
     if _is_keto_or_small_lyase_product(participant):
         return False
 
-    name = _participant_name(participant)
-    if any(marker in name for marker in AMMONIA_LYASE_LEAVING_MARKERS):
-        return True
     if _has_atom_symbol(participant, LYASE_LEAVING_ATOM_SYMBOLS):
         return True
     return _has_aromatic_atom(participant)
@@ -189,13 +175,28 @@ def _is_structural_lyase_leaving_product(participant: Participant) -> bool:
 
 def _is_keto_or_small_lyase_product(participant: Participant) -> bool:
     """Return whether a product is the keto/ammonium part rather than a leaving fragment."""
-    name = _participant_name(participant)
     return participant.chebi_id in {
         CHEBI_CO2,
         CHEBI_H_PLUS,
         CHEBI_NH3,
         CHEBI_NH4,
-    } or any(marker in name for marker in KETO_LYASE_PRODUCT_MARKERS)
+        CHEBI_PYRUVATE,
+    } or _is_keto_product(participant)
+
+
+def _is_keto_product(participant: Participant) -> bool:
+    """Return whether a product has an alpha-keto acid signature."""
+    mol = participant.get_mol()
+    if mol is None or ALPHA_KETO_ACID_PATTERN is None:
+        return False
+    return mol.HasSubstructMatch(ALPHA_KETO_ACID_PATTERN)
+
+
+def _is_aldehyde_product(participant: Participant) -> bool:
+    """Return whether a product has an aldehyde group."""
+    if participant.smiles:
+        return is_aldehyde(participant.smiles, participant.chebi_id)
+    return False
 
 
 def _has_atom_symbol(participant: Participant, atom_symbols: set[str]) -> bool:
@@ -226,13 +227,3 @@ def _ammonium_count(reaction: Reaction) -> int:
 def _has_participant_id(participants: list[Participant], chebi_ids: set[str]) -> bool:
     """Return whether a participant side contains any ChEBI ID."""
     return any(participant.chebi_id in chebi_ids for participant in participants)
-
-
-def _side_text(participants: list[Participant]) -> str:
-    """Concatenate participant names for coarse reaction-context guards."""
-    return " + ".join((participant.name or "").lower() for participant in participants)
-
-
-def _participant_name(participant: Participant) -> str:
-    """Return a normalized participant name."""
-    return (participant.name or "").lower()

@@ -59,8 +59,13 @@ CHEBI_ASCORBATE = "CHEBI:38290"
 CHEBI_MONODEHYDROASCORBATE = "CHEBI:59513"
 CHEBI_DEHYDROASCORBATE = "CHEBI:58539"
 CHEBI_NITRITE = "CHEBI:16301"
+CHEBI_LATIA_LUCIFERIN = "CHEBI:17269"
+CHEBI_OXIDIZED_LATIA_LUCIFERIN = "CHEBI:18015"
 
 GENERIC_AH2_DONOR_CHEBIS = {"CHEBI:17499", "CHEBI:13193"}
+GENERIC_REDUCED_DONOR_CHEBIS = {"CHEBI:17499"}
+GENERIC_OXIDIZED_DONOR_CHEBIS = {"CHEBI:13193"}
+GENERIC_DONOR_SMILES = {"*", "[H]*[H]"}
 PAIRED_DONOR_SPECTATOR_CHEBIS = {
     CHEBI_O2,
     CHEBI_H2O,
@@ -162,11 +167,14 @@ def _has_generic_ah2_a_oxygenase(reaction: Reaction) -> bool:
             continue
         if _has_chebi(products, CHEBI_H2O2):
             continue
-        if not (_has_name(substrates, "ah2") and _has_name(products, "a")):
+        if not (
+            _has_generic_reduced_acceptor(substrates)
+            and _has_generic_oxidized_acceptor(products)
+        ):
             continue
         if _has_oxygenated_organic_pair(substrates, products):
             return True
-        if _has_luciferin_light_emitting_oxygenation(reaction, products):
+        if _has_latia_luciferin_oxygenation(substrates, products):
             return True
     return False
 
@@ -296,18 +304,11 @@ def _substantive_organic_participants(
 ) -> list[Participant]:
     substantive: list[Participant] = []
     for participant in participants:
-        name = _normalized_name(participant)
         if participant.chebi_id in PAIRED_DONOR_SPECTATOR_CHEBIS:
             continue
         if participant.chebi_id in GENERIC_AH2_DONOR_CHEBIS:
             continue
-        if name == "ah2":
-            continue
-        if name == "a" and (
-            participant.smiles is None
-            or participant.smiles == "*"
-            or participant.chebi_id in GENERIC_AH2_DONOR_CHEBIS
-        ):
+        if participant.smiles in GENERIC_DONOR_SMILES:
             continue
         if _atom_count(participant, 6) == 0:
             continue
@@ -315,16 +316,30 @@ def _substantive_organic_participants(
     return substantive
 
 
-def _has_luciferin_light_emitting_oxygenation(
-    reaction: Reaction,
+def _has_latia_luciferin_oxygenation(
+    substrates: list[Participant],
     products: list[Participant],
 ) -> bool:
-    """Return True for luciferin oxygenations that emit light and release CO2."""
-    label = reaction.label.lower()
-    if "luciferin" not in label or "hnu" not in label:
-        return False
-    return (
-        _has_chebi(products, CHEBI_CO2) or "co2" in label or "carbon dioxide" in label
+    """Return True for the ChEBI-defined Latia luciferin oxygenation pair."""
+    return _has_chebi(substrates, CHEBI_LATIA_LUCIFERIN) and _has_chebi(
+        products,
+        CHEBI_OXIDIZED_LATIA_LUCIFERIN,
+    )
+
+
+def _has_generic_reduced_acceptor(participants: list[Participant]) -> bool:
+    return any(
+        participant.chebi_id in GENERIC_REDUCED_DONOR_CHEBIS
+        or participant.smiles == "[H]*[H]"
+        for participant in participants
+    )
+
+
+def _has_generic_oxidized_acceptor(participants: list[Participant]) -> bool:
+    return any(
+        participant.chebi_id in GENERIC_OXIDIZED_DONOR_CHEBIS
+        or participant.smiles == "*"
+        for participant in participants
     )
 
 
@@ -334,14 +349,6 @@ def _has_chebi(participants: list[Participant], chebi_id: str) -> bool:
 
 def _has_any_chebi(participants: list[Participant], chebi_ids: set[str]) -> bool:
     return any(participant.chebi_id in chebi_ids for participant in participants)
-
-
-def _has_name(participants: list[Participant], name: str) -> bool:
-    return any(_normalized_name(participant) == name for participant in participants)
-
-
-def _normalized_name(participant: Participant) -> str:
-    return (participant.name or "").strip().lower()
 
 
 def _atom_count(participant: Participant, atomic_num: int) -> int:

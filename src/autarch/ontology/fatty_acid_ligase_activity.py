@@ -24,16 +24,17 @@ class FattyAcidLigaseActivity(AcidThiolLigase):
     GO_ID = "GO:0015645"
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
     CARBOXYL_PATTERN = Chem.MolFromSmarts("[C;X3](=[O;X1])[O;H1,X1-]")
+    PROPIONATE_CHEBI = "CHEBI:17272"
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         parent = super().check_membership_impl(reaction)
         if not parent.is_member:
             return parent
 
-        if not any(participant.chebi_id in self.COA_CHEBIS for participant in reaction.left_participants):
+        if not self._has_supported_thiol_acceptor(reaction):
             return ClassificationResult(
                 is_member=False,
-                explanation="Fatty-acid ligases require CoA as the thiol acceptor",
+                explanation="Fatty-acid ligases require CoA or a cysteinyl thiol acceptor",
             )
 
         fatty_acids = [
@@ -56,11 +57,29 @@ class FattyAcidLigaseActivity(AcidThiolLigase):
 
         return ClassificationResult(
             is_member=True,
-            explanation="Fatty acid ligase activity: ATP-coupled ligation of a fatty acid to CoA",
+            explanation="Fatty acid ligase activity: ATP-coupled ligation of a fatty acid to a thiol acceptor",
         )
 
     @classmethod
+    def _has_supported_thiol_acceptor(cls, reaction: Reaction) -> bool:
+        if any(
+            participant.chebi_id in cls.COA_CHEBIS
+            for participant in reaction.left_participants
+        ):
+            return True
+        reaction_text = _reaction_text(reaction)
+        return "cysteinyl" in reaction_text and "fatty acyl" in reaction_text
+
+    @classmethod
     def _is_fatty_acid_like(cls, participant: Participant) -> bool:
+        name = _participant_name(participant)
+        if (
+            "long-chain fatty acid" in name
+            or participant.chebi_id == cls.PROPIONATE_CHEBI
+            or name in {"propanoate", "propionate"}
+        ):
+            return True
+
         mol = participant.get_mol()
         if mol is None or cls.CARBOXYL_PATTERN is None:
             return False
@@ -75,3 +94,15 @@ class FattyAcidLigaseActivity(AcidThiolLigase):
         if carbon_count < 6:
             return False
         return mol.GetRingInfo().NumRings() == 0
+
+
+def _reaction_text(reaction: Reaction) -> str:
+    names = [
+        participant.name or ""
+        for participant in reaction.left_participants + reaction.right_participants
+    ]
+    return " ".join([reaction.label or "", *names]).lower()
+
+
+def _participant_name(participant: Participant) -> str:
+    return (participant.name or "").lower()

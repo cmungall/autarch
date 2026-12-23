@@ -60,6 +60,10 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsOxygenAsAcceptor(
     LEFT_SPECTATOR_CHEBIS = {CHEBI_O2, CHEBI_H2O, CHEBI_H_PLUS}
     RIGHT_SPECTATOR_CHEBIS = {CHEBI_H2O2, CHEBI_H2O, CHEBI_H_PLUS}
     AMMONIA_CHEBIS = {CHEBI_NH3, CHEBI_NH4}
+    TWO_OXOGLUTARATE_DIOXYGENASE_CHEBIS = {
+        "CHEBI:16810",  # 2-oxoglutarate
+        "CHEBI:30031",  # succinate
+    }
     FORMATE_PATTERN = Chem.MolFromSmarts("[CH1](=O)[O;H1,X1-]")
     ACYL_PHOSPHATE_PATTERN = Chem.MolFromSmarts("[CX3](=O)O[P](=O)")
     CARBOXYL_PATTERN = Chem.MolFromSmarts("[CX3](=O)[O;H1,X1-]")
@@ -96,15 +100,11 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsOxygenAsAcceptor(
         left_participants: list[Participant],
         right_participants: list[Participant],
     ) -> ClassificationResult:
-        if not any(participant.chebi_id == CHEBI_O2 for participant in left_participants):
+        oxygen_count = self._participant_count(left_participants, CHEBI_O2)
+        if oxygen_count == 0:
             return ClassificationResult(
                 is_member=False,
                 explanation="Missing molecular oxygen acceptor on the substrate side",
-            )
-        if not any(participant.chebi_id == CHEBI_H2O2 for participant in right_participants):
-            return ClassificationResult(
-                is_member=False,
-                explanation="Missing hydrogen peroxide product expected for oxygen-accepting aldehyde/oxo redox",
             )
         chebis = {
             participant.chebi_id
@@ -115,6 +115,25 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsOxygenAsAcceptor(
             return ClassificationResult(
                 is_member=False,
                 explanation="External nicotinamide, flavin, or iron-sulfur cofactors indicate a different oxidoreductase branch",
+            )
+        peroxide_count = self._participant_count(right_participants, CHEBI_H2O2)
+        if peroxide_count == 0:
+            if self._has_doubled_oxoacid_oxidative_decarboxylation(
+                left_participants,
+                right_participants,
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation="Aldehyde/oxo oxidoreductase: oxygen-dependent coupled oxidative decarboxylation of oxo acid donors",
+                )
+            return ClassificationResult(
+                is_member=False,
+                explanation="Missing hydrogen peroxide product expected for oxygen-accepting aldehyde/oxo redox",
+            )
+        if oxygen_count != 1 or peroxide_count != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Non-unit oxygen or hydrogen peroxide stoichiometry indicates a different oxygenase branch",
             )
 
         left_reactive = [
@@ -225,3 +244,106 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsOxygenAsAcceptor(
         carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
         hetero_n_or_s = any(atom.GetAtomicNum() in {7, 16} for atom in mol.GetAtoms())
         return cls._carboxyl_group_count(participant) >= 2 and carbon_count <= 2 and not hetero_n_or_s
+
+    @classmethod
+    def _has_doubled_oxoacid_oxidative_decarboxylation(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        chebis = {
+            participant.chebi_id
+            for participant in left_participants + right_participants
+            if participant.chebi_id
+        }
+        if chebis & cls.TWO_OXOGLUTARATE_DIOXYGENASE_CHEBIS:
+            return False
+        if cls._participant_count(right_participants, CHEBI_CO2) != 2:
+            return False
+
+        left_reactive = [
+            participant
+            for participant in left_participants
+            if participant.chebi_id not in cls.LEFT_SPECTATOR_CHEBIS
+        ]
+        right_reactive = [
+            participant
+            for participant in right_participants
+            if participant.chebi_id not in {CHEBI_CO2, CHEBI_H2O, CHEBI_H_PLUS}
+        ]
+        donor = cls._single_doubled_species(left_reactive)
+        product = cls._single_doubled_species(right_reactive)
+        if donor is None or product is None:
+            return False
+
+        return cls._is_one_carbon_short_carboxylate_pair(donor, product)
+
+    @staticmethod
+    def _participant_count(participants: list[Participant], chebi_id: str) -> int:
+        return sum(max(participant.count, 1) for participant in participants if participant.chebi_id == chebi_id)
+
+    @classmethod
+    def _single_doubled_species(
+        cls,
+        participants: list[Participant],
+    ) -> Participant | None:
+        species_counts: dict[str, int] = {}
+        species_representatives: dict[str, Participant] = {}
+        for participant in participants:
+            species_key = cls._participant_identity(participant)
+            if species_key is None:
+                return None
+            species_counts[species_key] = species_counts.get(species_key, 0) + max(participant.count, 1)
+            species_representatives.setdefault(species_key, participant)
+
+        if len(species_counts) != 1:
+            return None
+        species_key, species_count = next(iter(species_counts.items()))
+        if species_count != 2:
+            return None
+        return species_representatives[species_key]
+
+    @staticmethod
+    def _participant_identity(participant: Participant) -> str | None:
+        if participant.chebi_id:
+            return participant.chebi_id
+        mol = participant.get_mol()
+        if mol is None:
+            return None
+        return Chem.MolToSmiles(mol, isomericSmiles=False)
+
+    @classmethod
+    def _is_one_carbon_short_carboxylate_pair(
+        cls,
+        donor: Participant,
+        product: Participant,
+    ) -> bool:
+        if not donor.smiles or not product.smiles:
+            return False
+        if cls._has_excluded_main_group_heteroatom(donor) or cls._has_excluded_main_group_heteroatom(product):
+            return False
+        if not (
+            is_ketone(donor.smiles, donor.chebi_id)
+            and donor.has_moiety(Moiety.CARBOXYL)
+            and is_carboxylic_acid(product.smiles, product.chebi_id)
+        ):
+            return False
+        if cls._atom_count(donor, 6) != cls._atom_count(product, 6) + 1:
+            return False
+        if cls._atom_count(donor, 8) != cls._atom_count(product, 8) + 1:
+            return False
+        return cls._carboxyl_group_count(donor) == cls._carboxyl_group_count(product)
+
+    @staticmethod
+    def _has_excluded_main_group_heteroatom(participant: Participant) -> bool:
+        mol = participant.get_mol()
+        if mol is None:
+            return True
+        return any(atom.GetAtomicNum() in {7, 15, 16} for atom in mol.GetAtoms())
+
+    @staticmethod
+    def _atom_count(participant: Participant, atomic_num: int) -> int:
+        mol = participant.get_mol()
+        if mol is None:
+            return 0
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == atomic_num)

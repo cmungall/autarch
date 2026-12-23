@@ -121,15 +121,25 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsIronSulfurProteinAsAcceptor(
                 explanation="No substantive carbon-containing substrate/product pair remained after removing iron-sulfur acceptors and solvent spectators",
             )
 
-        if not self._has_ch_ch_redox_pair(left_reactive, right_reactive):
+        if self._has_ch_ch_redox_pair(left_reactive, right_reactive):
             return ClassificationResult(
-                is_member=False,
-                explanation="No CH-CH substrate/product pair showed the expected unsaturation change",
+                is_member=True,
+                explanation="CH-CH oxidoreductase: an oxidized iron-sulfur acceptor is reduced while a CH-CH substrate changes unsaturation",
+            )
+
+        if self._has_water_coupled_oxygenation_pair(
+            left_participants,
+            left_reactive,
+            right_reactive,
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="CH-CH oxidoreductase: an oxidized iron-sulfur acceptor is reduced during water-coupled oxygenation of a cyclic carbon substrate",
             )
 
         return ClassificationResult(
-            is_member=True,
-            explanation="CH-CH oxidoreductase: an oxidized iron-sulfur acceptor is reduced while a CH-CH substrate changes unsaturation",
+            is_member=False,
+            explanation="No CH-CH substrate/product pair showed the expected unsaturation or water-coupled oxygenation change",
         )
 
     @staticmethod
@@ -167,6 +177,27 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsIronSulfurProteinAsAcceptor(
                     return True
         return False
 
+    def _has_water_coupled_oxygenation_pair(
+        self,
+        left_participants: list[Participant],
+        left_reactive: list[Participant],
+        right_reactive: list[Participant],
+    ) -> bool:
+        if not any(participant.chebi_id == CHEBI_H2O for participant in left_participants):
+            return False
+        if len(left_reactive) != 1 or len(right_reactive) != 1:
+            return False
+
+        substrate = left_reactive[0]
+        product = right_reactive[0]
+        if self._ring_count(substrate) == 0 or self._ring_count(product) == 0:
+            return False
+
+        substrate_counts = self._heavy_atom_counts(substrate)
+        product_counts = self._heavy_atom_counts(product)
+        substrate_counts[8] += 1
+        return substrate_counts == product_counts
+
     @staticmethod
     def _heavy_atom_counts(participant: Participant) -> Counter[int]:
         mol = participant.get_mol()
@@ -184,6 +215,13 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsIronSulfurProteinAsAcceptor(
         if mol is None:
             return 0
         return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+
+    @staticmethod
+    def _ring_count(participant: Participant) -> int:
+        mol = participant.get_mol()
+        if mol is None:
+            return 0
+        return mol.GetRingInfo().NumRings()
 
     @staticmethod
     def _cc_double_bond_count(participant: Participant) -> int:

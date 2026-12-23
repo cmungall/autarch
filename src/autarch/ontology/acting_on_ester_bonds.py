@@ -8,6 +8,8 @@ from autarch.ontology.diphosphoric_monoester_hydrolase import DiphosphoricMonoes
 from autarch.ontology.monoterpene_epsilon_lactone_hydrolase import MonoterpeneEpsilonLactoneHydrolase
 from autarch.ontology.phosphatase import Phosphatase
 from autarch.ontology.phosphoric_diester_hydrolase import PhosphoricDiesterHydrolase
+from autarch.ontology.phosphoric_ester_hydrolase import PhosphoricEsterHydrolase
+from autarch.ontology.phosphoric_triester_hydrolase import PhosphoricTriesterHydrolase
 from autarch.ontology.rna_nuclease import RNANuclease
 from autarch.ontology.sulfuric_ester_hydrolase import SulfuricEsterHydrolase
 from autarch.ontology.thiolester_hydrolase import ThiolesterHydrolase
@@ -28,7 +30,9 @@ class ActingOnEsterBonds(ExplicitEcAggregate):
         CarboxylicEsterHydrolase,
         DiphosphoricMonoesterHydrolase,
         Phosphatase,
+        PhosphoricEsterHydrolase,
         PhosphoricDiesterHydrolase,
+        PhosphoricTriesterHydrolase,
         RNANuclease,
         SulfuricEsterHydrolase,
         ThiolesterHydrolase,

@@ -21,3 +21,4 @@ class GlucosyltransferaseActivity(SpecificHexosyltransferaseActivity):
         }
     )
     PRODUCT_IDS = frozenset({CHEBI_UDP, CHEBI_ADP, CHEBI_GDP})
+    PRODUCT_NAME_MARKERS = frozenset({"ribonucleoside 5'-diphosphate"})

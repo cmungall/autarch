@@ -1,8 +1,10 @@
 """Focused tests for additional GO-aligned grouping classifiers."""
 
+from pathlib import Path
+
 from typing_extensions import TypedDict
 
-from autarch.datamodel import Participant, Reaction
+from autarch.datamodel import Participant, Reaction, RheaTerm
 from autarch.molecules import (
     CHEBI_ADP,
     CHEBI_ATP,
@@ -64,10 +66,19 @@ def _reaction(
     )
 
 
+def _load_rhea_reaction(rhea_id: str) -> Reaction:
+    for line in Path("cache/rhea_reactions.jsonl").read_text().splitlines():
+        if not line.strip():
+            continue
+        term = RheaTerm.model_validate_json(line)
+        if term.rhea_id == rhea_id:
+            assert term.reaction is not None
+            return term.reaction
+    raise AssertionError(f"Missing cached RHEA reaction: {rhea_id}")
+
+
 def test_ec_11413_positive_nadph_monooxygenase() -> None:
-    cls = (
-        OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
-    )
+    cls = OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "Cc1ccccc1", "name": "toluene"},
@@ -89,9 +100,7 @@ def test_ec_11413_positive_nadph_monooxygenase() -> None:
 
 
 def test_ec_11413_rejects_dioxygenase_without_nadph() -> None:
-    cls = (
-        OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
-    )
+    cls = OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "Oc1ccccc1O", "name": "catechol"},
@@ -108,9 +117,7 @@ def test_ec_11413_rejects_dioxygenase_without_nadph() -> None:
 
 
 def test_ec_11413_accepts_reduced_flavin_monooxygenase_proxy() -> None:
-    cls = (
-        OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
-    )
+    cls = OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "O=C([O-])/C=C/C1=CC=CC=C1", "name": "trans-cinnamate"},
@@ -139,9 +146,7 @@ def test_ec_11413_accepts_reduced_flavin_monooxygenase_proxy() -> None:
 
 
 def test_ec_11413_accepts_methane_monooxygenase() -> None:
-    cls = (
-        OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
-    )
+    cls = OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "C", "name": "methane"},
@@ -162,9 +167,7 @@ def test_ec_11413_accepts_methane_monooxygenase() -> None:
 
 
 def test_ec_11413_rejects_nadh_dioxygenase_without_water() -> None:
-    cls = (
-        OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
-    )
+    cls = OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfOneAtomOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "c1ccccc1", "name": "benzene"},
@@ -184,9 +187,7 @@ def test_ec_11413_rejects_nadh_dioxygenase_without_water() -> None:
 
 
 def test_ec_11311_positive_dioxygenase() -> None:
-    cls = (
-        OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfTwoAtomsOfOxygen()
-    )
+    cls = OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfTwoAtomsOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "Oc1ccccc1O", "name": "catechol"},
@@ -204,9 +205,7 @@ def test_ec_11311_positive_dioxygenase() -> None:
 
 
 def test_ec_11311_rejects_nadph_monooxygenase() -> None:
-    cls = (
-        OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfTwoAtomsOfOxygen()
-    )
+    cls = OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfTwoAtomsOfOxygen()
     reaction = _reaction(
         left=[
             {"smiles": "Cc1ccccc1", "name": "toluene"},
@@ -607,7 +606,10 @@ def test_ec_242_positive_acceptor_exchange() -> None:
     cls = Pentosyltransferase()
     reaction = _reaction(
         left=[
-            {"smiles": "CC1=C/C2=C(\\C=C/1C)NC=N2", "name": "5,6-dimethylbenzimidazole"},
+            {
+                "smiles": "CC1=C/C2=C(\\C=C/1C)NC=N2",
+                "name": "5,6-dimethylbenzimidazole",
+            },
             {
                 "smiles": "O=C([O-])C1=CC=C[N+]([C@@H]2O[C@H](COP(=O)([O-])[O-])[C@@H](O)[C@H]2O)=C1",
                 "name": "nicotinate beta-D-ribonucleotide",
@@ -639,7 +641,10 @@ def test_ec_242_rejects_hexose_glycosyltransferase() -> None:
             {"smiles": "CO", "name": "methanol"},
         ],
         right=[
-            {"smiles": "CO[C@H]1O[C@H](CO)[C@@H](O)[C@H](O)[C@@H]1O", "name": "methyl glucoside"},
+            {
+                "smiles": "CO[C@H]1O[C@H](CO)[C@@H](O)[C@H](O)[C@@H]1O",
+                "name": "methyl glucoside",
+            },
             {"chebi_id": CHEBI_UDP, "name": "UDP"},
         ],
     )
@@ -660,7 +665,10 @@ def test_ec_242_rejects_nad_dependent_adp_ribosylation_proxy() -> None:
             {"smiles": "NCCS", "name": "simple amine acceptor"},
         ],
         right=[
-            {"smiles": "NCCN([C@H]1O[C@H](COP(=O)([O-])OP(=O)([O-])[O-])[C@@H](O)[C@H]1O)S", "name": "ADP-ribosylated adduct"},
+            {
+                "smiles": "NCCN([C@H]1O[C@H](COP(=O)([O-])OP(=O)([O-])[O-])[C@@H](O)[C@H]1O)S",
+                "name": "ADP-ribosylated adduct",
+            },
             {"smiles": "NC1=CC=CC=C1", "name": "nicotinamide proxy"},
             {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
         ],
@@ -935,6 +943,50 @@ def test_ec_241_positive_hexosyltransferase() -> None:
     assert "hexosyltransferase" in result.explanation.lower()
 
 
+def test_ec_241_accepts_named_nucleotide_hexosyl_polymer_products() -> None:
+    cls = Hexosyltransferase()
+    for rhea_id in [
+        "RHEA:10068",
+        "RHEA:15845",
+        "RHEA:20908",
+        "RHEA:21012",
+        "RHEA:16213",
+        "RHEA:56560",
+    ]:
+        reaction = _load_rhea_reaction(rhea_id)
+        assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_ec_241_accepts_dtdp_deoxyhexose_transfers() -> None:
+    cls = Hexosyltransferase()
+    for rhea_id in ["RHEA:28759", "RHEA:34487"]:
+        reaction = _load_rhea_reaction(rhea_id)
+        assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_ec_241_accepts_trehalose_phosphate_synthases() -> None:
+    cls = Hexosyltransferase()
+    for rhea_id in ["RHEA:14605", "RHEA:18889"]:
+        reaction = _load_rhea_reaction(rhea_id)
+        assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_ec_241_accepts_generic_ndp_glucose_transfer() -> None:
+    cls = Hexosyltransferase()
+    reaction = _load_rhea_reaction("RHEA:16241")
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+
+
+def test_ec_241_accepts_stoichiometric_transglycosylations() -> None:
+    cls = Hexosyltransferase()
+    for rhea_id in ["RHEA:15921", "RHEA:16885", "RHEA:20161", "RHEA:20776"]:
+        reaction = _load_rhea_reaction(rhea_id)
+        assert cls.check_membership_impl(reaction).is_member is True
+
+
 def test_ec_241_rejects_non_hexose_nucleotide_sugar() -> None:
     cls = Hexosyltransferase()
     reaction = _reaction(
@@ -954,11 +1006,23 @@ def test_ec_241_rejects_non_hexose_nucleotide_sugar() -> None:
     assert result.is_member is False
 
 
+def test_ec_241_rejects_oxygen_coupled_glucoside_oxidation() -> None:
+    cls = Hexosyltransferase()
+    reaction = _load_rhea_reaction("RHEA:34195")
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
 def test_ec_241_accepts_hexose_phosphorylase_branch() -> None:
     cls = Hexosyltransferase()
     reaction = _reaction(
         left=[
-            {"smiles": "O[C@H]1[C@H](O)O[C@@H](CO)[C@@H](O)[C@H]1O[C@H]1O[C@@H](CO)[C@@H](O)[C@H](O)[C@H]1O", "name": "cellobiose"},
+            {
+                "smiles": "O[C@H]1[C@H](O)O[C@@H](CO)[C@@H](O)[C@H]1O[C@H]1O[C@@H](CO)[C@@H](O)[C@H](O)[C@H]1O",
+                "name": "cellobiose",
+            },
             {"chebi_id": CHEBI_PHOSPHATE, "name": "phosphate"},
         ],
         right=[
@@ -975,15 +1039,67 @@ def test_ec_241_accepts_hexose_phosphorylase_branch() -> None:
     assert result.is_member is True
 
 
+def test_ec_241_accepts_water_balanced_hexose_phosphorylase_branch() -> None:
+    cls = Hexosyltransferase()
+    reaction = _load_rhea_reaction("RHEA:22320")
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+
+
+def test_ec_241_rejects_reverse_hexose_phosphate_hydrolysis() -> None:
+    cls = Hexosyltransferase()
+    reaction = _reaction(
+        left=[
+            {"smiles": "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@H]1O", "name": "glucose"},
+            {"chebi_id": CHEBI_PHOSPHATE, "name": "phosphate"},
+        ],
+        right=[
+            {
+                "smiles": "O[P](=O)([O-])O[C@H]1[C@H](O)O[C@@H](CO)[C@@H](O)[C@H]1O",
+                "name": "glucose 1-phosphate",
+            },
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_ec_241_rejects_nucleotide_sugar_phosphorolysis() -> None:
+    cls = Hexosyltransferase()
+    reaction = _load_rhea_reaction("RHEA:27698")
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_ec_241_rejects_heptosyl_and_pentosyl_transfer() -> None:
+    cls = Hexosyltransferase()
+    for rhea_id in ["RHEA:29923", "RHEA:30019", "RHEA:35371"]:
+        reaction = _load_rhea_reaction(rhea_id)
+        assert cls.check_membership_impl(reaction).is_member is False
+
+
 def test_ec_241_rejects_phosphoglycosyl_transferase() -> None:
     cls = Hexosyltransferase()
     reaction = _reaction(
         left=[
             {"chebi_id": "CHEBI:18307", "name": "UDP-galactose"},
-            {"smiles": "CCCC/C=C\\C/C=C\\C/C=C\\C/C=C\\CCOP(=O)([O-])[O-]", "name": "undecaprenyl phosphate"},
+            {
+                "smiles": "CCCC/C=C\\C/C=C\\C/C=C\\C/C=C\\CCOP(=O)([O-])[O-]",
+                "name": "undecaprenyl phosphate",
+            },
         ],
         right=[
-            {"smiles": "CCCC/C=C\\C/C=C\\C/C=C\\C/C=C\\CCOP(=O)([O-])OP(=O)([O-])O[C@H]1O[C@@H](CO)[C@H](O)[C@@H](O)[C@H]1O", "name": "galactosyl undecaprenyl diphosphate"},
+            {
+                "smiles": "CCCC/C=C\\C/C=C\\C/C=C\\C/C=C\\CCOP(=O)([O-])OP(=O)([O-])O[C@H]1O[C@@H](CO)[C@H](O)[C@@H](O)[C@H]1O",
+                "name": "galactosyl undecaprenyl diphosphate",
+            },
             {"chebi_id": "CHEBI:57865", "name": "UMP"},
         ],
     )

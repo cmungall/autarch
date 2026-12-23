@@ -2,7 +2,11 @@
 
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
-from autarch.ontology.transport_utils import coupled_transported_pairs, is_sulfur_compound
+from autarch.ontology.transport_utils import (
+    TRANSPORT_SPECTATOR_IDS,
+    is_sulfur_compound,
+    transported_pairs,
+)
 
 
 class SulfurCompoundTransmembraneTransporterActivity(ReactionClass):
@@ -18,14 +22,20 @@ class SulfurCompoundTransmembraneTransporterActivity(ReactionClass):
                 explanation="No transported substrate between locations",
             )
 
-        transported = coupled_transported_pairs(reaction)
+        transported = [
+            (left_participant, right_participant)
+            for left_participant, right_participant in transported_pairs(reaction)
+            if left_participant.chebi_id not in TRANSPORT_SPECTATOR_IDS
+        ]
         if not transported:
             return ClassificationResult(
                 is_member=False,
                 explanation="No transported substrate beyond coupling spectators",
             )
 
-        if not any(is_sulfur_compound(left_participant) for left_participant, _ in transported):
+        if not any(
+            is_sulfur_compound(left_participant) for left_participant, _ in transported
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="No transported sulfur compound detected",

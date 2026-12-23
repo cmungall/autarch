@@ -111,15 +111,24 @@ class RacemaseAndEpimeraseActingOnCarbohydratesAndDerivatives(RacemaseAndEpimera
             return False
         carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
         oxygen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
-        phosphorus_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15)
+        nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+        phosphorus_count = sum(
+            1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15
+        )
         sulfur_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 16)
         if carbon_count < 4 or oxygen_count < 2 or sulfur_count > 0:
             return False
+        name = (participant.name or "").lower()
+        if "nad" in name:
+            return False
         if not Chem.FindMolChiralCenters(mol, includeUnassigned=True):
             return False
-        has_ring_oxygen = any(atom.GetAtomicNum() == 8 and atom.IsInRing() for atom in mol.GetAtoms())
-        oxygen_rich = oxygen_count * 2 >= carbon_count
-        return has_ring_oxygen or phosphorus_count > 0 or oxygen_rich
+        has_ring_oxygen = any(
+            atom.GetAtomicNum() == 8 and atom.IsInRing() for atom in mol.GetAtoms()
+        )
+        if nitrogen_count > 0 and not has_ring_oxygen:
+            return False
+        return has_ring_oxygen or phosphorus_count > 0
 
     @staticmethod
     def _same_connectivity_ignore_stereo(left: Participant, right: Participant) -> bool:

@@ -2,7 +2,7 @@
 
 from typing_extensions import TypedDict
 
-from autarch.datamodel import Participant, Reaction
+from autarch.datamodel import Participant, PolymerType, Reaction
 from autarch.molecules import (
     CHEBI_AMP,
     CHEBI_ATP,
@@ -35,6 +35,7 @@ class ParticipantInput(TypedDict, total=False):
     smiles: str
     name: str
     count: int
+    polymer_type: PolymerType
 
 
 def make_reaction(
@@ -92,6 +93,53 @@ class TestCHOHOxygenAcceptor:
 
         assert result.is_member is True
 
+    def test_detects_sugar_alcohol_to_cyclic_aldose_oxidation(self):
+        classifier = OxidoreductaseActingOnTheCHOHGroupOfDonorsOxygenAsAcceptor()
+        reaction = make_reaction(
+            left_participants=[
+                {"chebi_id": CHEBI_O2, "smiles": "O=O", "name": "dioxygen"},
+                {
+                    "smiles": "OC[C@@H](O)[C@@H](O)[C@H](O)[C@H](O)CO",
+                    "name": "D-mannitol",
+                },
+            ],
+            right_participants=[
+                {"chebi_id": CHEBI_H2O2, "smiles": "OO", "name": "hydrogen peroxide"},
+                {
+                    "smiles": "OC[C@H]1OC(O)[C@@H](O)[C@@H](O)[C@@H]1O",
+                    "name": "D-mannopyranose",
+                },
+            ],
+        )
+
+        result = classifier.check_membership_impl(reaction)
+
+        assert result.is_member is True
+        assert "cyclic monosaccharide" in result.explanation.lower()
+
+    def test_detects_xylitol_to_cyclic_xylose_oxidation(self):
+        classifier = OxidoreductaseActingOnTheCHOHGroupOfDonorsOxygenAsAcceptor()
+        reaction = make_reaction(
+            left_participants=[
+                {"chebi_id": CHEBI_O2, "smiles": "O=O", "name": "dioxygen"},
+                {
+                    "smiles": "OC[C@@H](O)[C@H](O)[C@@H](O)CO",
+                    "name": "xylitol",
+                },
+            ],
+            right_participants=[
+                {"chebi_id": CHEBI_H2O2, "smiles": "OO", "name": "hydrogen peroxide"},
+                {
+                    "smiles": "OC1OC[C@@H](O)[C@H](O)[C@H]1O",
+                    "name": "D-xylopyranose",
+                },
+            ],
+        )
+
+        result = classifier.check_membership_impl(reaction)
+
+        assert result.is_member is True
+
     def test_rejects_amine_oxidation(self):
         classifier = OxidoreductaseActingOnTheCHOHGroupOfDonorsOxygenAsAcceptor()
         reaction = make_reaction(
@@ -135,6 +183,48 @@ class TestAldehydeOrOxoNADPAcceptor:
         assert result.is_member is True
         assert "aldehyde/oxo" in result.explanation.lower()
 
+    def test_detects_semialdehyde_carboxylate_gain(self):
+        classifier = OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor()
+        reaction = make_reaction(
+            left_participants=[
+                {"smiles": "O=CCCC(=O)[O-]", "name": "succinate semialdehyde"},
+                {"chebi_id": CHEBI_NAD_PLUS, "name": "NAD(+)"},
+                {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+            ],
+            right_participants=[
+                {"smiles": "O=C([O-])CCC(=O)[O-]", "name": "succinate"},
+                {"chebi_id": CHEBI_NADH, "name": "NADH"},
+                {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+            ],
+        )
+
+        result = classifier.check_membership_impl(reaction)
+
+        assert result.is_member is True
+
+    def test_detects_aldehyde_oxidation_to_acyl_trna_oxygen_ester(self):
+        classifier = OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor()
+        reaction = make_reaction(
+            left_participants=[
+                {"smiles": "CC=O", "name": "acetaldehyde"},
+                {"name": "tRNA", "polymer_type": PolymerType.TRNA},
+                {"chebi_id": CHEBI_NAD_PLUS, "name": "NAD(+)"},
+            ],
+            right_participants=[
+                {
+                    "smiles": "CC(=O)OC",
+                    "name": "acetyl-tRNA",
+                    "polymer_type": PolymerType.TRNA,
+                },
+                {"chebi_id": CHEBI_NADH, "name": "NADH"},
+                {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+            ],
+        )
+
+        result = classifier.check_membership_impl(reaction)
+
+        assert result.is_member is True
+
     def test_detects_aldehyde_oxidation_to_acyl_phosphate(self):
         classifier = OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor()
         reaction = make_reaction(
@@ -172,6 +262,24 @@ class TestAldehydeOrOxoNADPAcceptor:
         result = classifier.check_membership_impl(reaction)
 
         assert result.is_member is True
+
+    def test_rejects_ketone_with_existing_carboxylate_product(self):
+        classifier = OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor()
+        reaction = make_reaction(
+            left_participants=[
+                {"smiles": "CC(=O)CC(=O)[O-]", "name": "oxo carboxylate"},
+                {"chebi_id": CHEBI_NAD_PLUS, "name": "NAD(+)"},
+            ],
+            right_participants=[
+                {"smiles": "CC(O)=CC(=O)[O-]", "name": "hydroxy enoate"},
+                {"chebi_id": CHEBI_NADH, "name": "NADH"},
+                {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+            ],
+        )
+
+        result = classifier.check_membership_impl(reaction)
+
+        assert result.is_member is False
 
     def test_rejects_alcohol_dehydrogenase_pattern(self):
         classifier = OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor()

@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from autarch.datamodel import ClassificationResult, Reaction
-from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 from autarch.molecules import CHEBI_H_PLUS
-from autarch.ontology.transport_utils import TRANSPORT_SPECTATOR_IDS, transported_pairs
+from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
+from autarch.ontology.transport_utils import (
+    TRANSPORT_SPECTATOR_IDS,
+    format_transport_directions,
+    label_transport_directions_by_name,
+    transported_pairs,
+    transport_identity,
+)
 
 
 class SymporterActivity(ReactionClass):
@@ -32,6 +38,44 @@ class SymporterActivity(ReactionClass):
                 is_member=False,
                 explanation="Symport requires at least two transported substrates",
             )
+        if (
+            len(
+                {
+                    transport_identity(left_participant)
+                    for left_participant, _ in transported
+                }
+            )
+            < 2
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Symport requires distinct transported substrates",
+            )
+
+        label_directions_by_name = label_transport_directions_by_name(reaction.label)
+        label_directions = {
+            direction
+            for directions in label_directions_by_name.values()
+            for direction in directions
+        }
+        if len(label_directions_by_name) >= 2:
+            if len(label_directions) != 1:
+                return ClassificationResult(
+                    is_member=False,
+                    explanation=(
+                        "Label transport directions are not aligned "
+                        f"({format_transport_directions(label_directions)})"
+                    ),
+                )
+
+            direction = next(iter(label_directions))
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Symporter activity: label locations show coupled transport "
+                    f"in one direction {direction[0]}->{direction[1]}"
+                ),
+            )
 
         directions = {
             (left_participant.location, right_participant.location)
@@ -43,8 +87,11 @@ class SymporterActivity(ReactionClass):
                 explanation="Transport directions are not aligned",
             )
 
-        direction = next(iter(directions))
+        structured_direction = next(iter(directions))
         return ClassificationResult(
             is_member=True,
-            explanation=f"Symporter activity: coupled transport in one direction {direction[0]}->{direction[1]}",
+            explanation=(
+                "Symporter activity: coupled transport in one direction "
+                f"{structured_direction[0]}->{structured_direction[1]}"
+            ),
         )

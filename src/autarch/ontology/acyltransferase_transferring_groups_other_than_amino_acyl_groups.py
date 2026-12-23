@@ -22,6 +22,10 @@ from autarch.molecules import (
     CHEBI_SAH,
     CHEBI_SAM,
 )
+from autarch.ontology.acyltransferase_context_utils import (
+    has_n_acyltransferase_context,
+    has_o_acyltransferase_context,
+)
 from autarch.ontology.transferase import Transferase
 
 
@@ -77,6 +81,12 @@ class AcyltransferaseTransferringGroupsOtherThanAminoAcylGroups(Transferase):
                     explanation="NAD(P)-linked acyl activation without an acyl-transfer scaffold indicates a different class",
                 )
 
+        if self._has_supported_n_or_o_acyltransferase_context(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Acyltransferase: supported N/O-acyl transfer context",
+            )
+
         forward = self._check_direction(reaction.left_participants, reaction.right_participants)
         if forward.is_member:
             return forward
@@ -89,6 +99,13 @@ class AcyltransferaseTransferringGroupsOtherThanAminoAcylGroups(Transferase):
             )
 
         return forward
+
+    @staticmethod
+    def _has_supported_n_or_o_acyltransferase_context(reaction: Reaction) -> bool:
+        """Reuse child-level N/O-acyl contexts for the broad non-aminoacyl parent."""
+        return has_n_acyltransferase_context(
+            reaction
+        ) or has_o_acyltransferase_context(reaction)
 
     def _check_direction(
         self,

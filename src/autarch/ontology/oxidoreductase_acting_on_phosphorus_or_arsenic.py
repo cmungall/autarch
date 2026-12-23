@@ -11,12 +11,17 @@ Key features:
 - Hypophosphite oxidation
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.oxidoreductase import Oxidoreductase
 
 # Arsenic species
 CHEBI_ARSENATE = "CHEBI:22633"  # arsenate
+CHEBI_ARSENATE_ALT = "CHEBI:48597"  # arsenate(2-) in RHEA cache
 CHEBI_ARSENITE = "CHEBI:29242"  # arsenite
+CHEBI_METHYLARSONATE = "CHEBI:33409"
+CHEBI_METHYLARSONOUS_ACID = "CHEBI:17826"
+
+ARSENATE_IDS = {CHEBI_ARSENATE, CHEBI_ARSENATE_ALT}
 
 
 class OxidoreductaseActingOnPhosphorusOrArsenic(Oxidoreductase):
@@ -33,6 +38,12 @@ class OxidoreductaseActingOnPhosphorusOrArsenic(Oxidoreductase):
         2. Look for arsenate/arsenite or phosphonate as participants
         3. Label-based detection for key substrate names
         """
+        if _has_supported_arsenic_redox_pair(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Phosphorus/arsenic oxidoreductase: arsenic redox pair",
+            )
+
         # First check parent
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
@@ -46,7 +57,7 @@ class OxidoreductaseActingOnPhosphorusOrArsenic(Oxidoreductase):
 
         # Check for arsenate/arsenite by ChEBI ID
         has_arsenic_chebi = any(
-            p.chebi_id in {CHEBI_ARSENATE, CHEBI_ARSENITE}
+            p.chebi_id in ARSENATE_IDS or p.chebi_id == CHEBI_ARSENITE
             for p in all_participants
         )
 
@@ -76,3 +87,34 @@ class OxidoreductaseActingOnPhosphorusOrArsenic(Oxidoreductase):
             is_member=False,
             explanation="No phosphorus or arsenic donor involvement detected",
         )
+
+
+def _has_supported_arsenic_redox_pair(reaction: Reaction) -> bool:
+    left_ids = _participant_ids(reaction.left_participants)
+    right_ids = _participant_ids(reaction.right_participants)
+    return _has_arsenate_arsenite_pair(
+        left_ids, right_ids
+    ) or _has_methylarsonate_redox_pair(left_ids, right_ids)
+
+
+def _has_arsenate_arsenite_pair(left_ids: set[str], right_ids: set[str]) -> bool:
+    has_arsenate_left = bool(left_ids & ARSENATE_IDS)
+    has_arsenate_right = bool(right_ids & ARSENATE_IDS)
+    has_arsenite_left = CHEBI_ARSENITE in left_ids
+    has_arsenite_right = CHEBI_ARSENITE in right_ids
+    return (has_arsenate_left and has_arsenite_right) or (
+        has_arsenite_left and has_arsenate_right
+    )
+
+
+def _has_methylarsonate_redox_pair(left_ids: set[str], right_ids: set[str]) -> bool:
+    return (
+        CHEBI_METHYLARSONATE in left_ids
+        and CHEBI_METHYLARSONOUS_ACID in right_ids
+        or CHEBI_METHYLARSONOUS_ACID in left_ids
+        and CHEBI_METHYLARSONATE in right_ids
+    )
+
+
+def _participant_ids(participants: list[Participant]) -> set[str]:
+    return {participant.chebi_id for participant in participants if participant.chebi_id}

@@ -63,10 +63,15 @@ class ParticipantInput(TypedDict, total=False):
     count: int
 
 
-def _reaction(left: list[ParticipantInput], right: list[ParticipantInput]) -> Reaction:
+def _reaction(
+    left: list[ParticipantInput],
+    right: list[ParticipantInput],
+    label: str = "",
+) -> Reaction:
     return Reaction(
         left_participants=[Participant(**participant) for participant in left],
         right_participants=[Participant(**participant) for participant in right],
+        label=label,
     )
 
 
@@ -150,6 +155,32 @@ def test_go_0070733_rejects_ampylation_of_free_tyrosine() -> None:
     result = cls.check_membership_impl(reaction)
 
     assert result.is_member is False
+
+
+def test_go_0070733_rejects_glutamine_synthetase_adenylyltransferase_boundary() -> None:
+    cls = AMPylase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_TYROSYL_PROTEIN, "name": "[glutamine synthetase]-L-tyrosine"},
+            {"chebi_id": CHEBI_ATP, "name": "ATP"},
+        ],
+        right=[
+            {
+                "chebi_id": CHEBI_AMPYL_TYROSYL_PROTEIN,
+                "name": "[glutamine synthetase]-O(4)-(5'-adenylyl)-L-tyrosine",
+            },
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+        label=(
+            "[glutamine synthetase]-L-tyrosine + ATP = "
+            "[glutamine synthetase]-O(4)-(5'-adenylyl)-L-tyrosine + diphosphate"
+        ),
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "glutamine" in result.explanation.lower()
 
 
 def test_go_0052901_positive_spermine_oxidase() -> None:

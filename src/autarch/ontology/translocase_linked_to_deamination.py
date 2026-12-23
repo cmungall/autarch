@@ -1,7 +1,7 @@
 """Translocase linked to deamination.
 
-EC 7.5 translocases use deamination energy to power active transport.
-These are extremely rare enzymes.
+Operational helper for hypothetical primary active transport driven by
+deamination chemistry.
 """
 
 from typing import ClassVar, Optional
@@ -24,8 +24,10 @@ class TranslocaseLinkedToDeamination(PrimaryActiveTransmembraneTransporter):
     - Hypothetical deamination-coupled Na+ pump
     """
 
-    GO_ID = "GO:0015399"  # primary active transmembrane transporter activity
-    EC_NUMBER_PREFIX: ClassVar[Optional[str]] = "7.5.-.-"
+    # No exact GO term is present in the local cache. EC 7.5 is a
+    # transported-substrate branch, not deamination coupling.
+    GO_ID: ClassVar[Optional[str]] = None
+    EC_NUMBER_PREFIX: ClassVar[Optional[str]] = None
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is a deamination-coupled translocase.

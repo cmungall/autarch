@@ -1,8 +1,10 @@
 """Focused tests for additional level-3 grouping classifiers."""
 
+from pathlib import Path
+
 from typing_extensions import TypedDict
 
-from autarch.datamodel import Participant, Reaction
+from autarch.datamodel import Participant, Reaction, RheaTerm
 from autarch.molecules import (
     CHEBI_ADP,
     CHEBI_AMP,
@@ -59,6 +61,17 @@ def _reaction(
         left_participants=[Participant(**participant) for participant in left],
         right_participants=[Participant(**participant) for participant in right],
     )
+
+
+def _load_rhea_reaction(rhea_id: str) -> Reaction:
+    for line in Path("cache/rhea_reactions.jsonl").read_text().splitlines():
+        if not line.strip():
+            continue
+        term = RheaTerm.model_validate_json(line)
+        if term.rhea_id == rhea_id:
+            assert term.reaction is not None
+            return term.reaction
+    raise AssertionError(f"Missing cached RHEA reaction: {rhea_id}")
 
 
 def test_ec_283_positive_coa_transfer() -> None:
@@ -487,6 +500,33 @@ def test_ec_143_positive_imine_forming_amino_acid_oxidase() -> None:
     assert result.is_member is True
 
 
+def test_ec_143_rejects_multioxygen_pqq_synthase_boundary() -> None:
+    cls = OxidoreductaseActingOnTheCHNH2GroupOfDonorsOxygenAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "[NH3+]C(CC1=CC2=C(NC(C(=O)[O-])CC2C(=O)[O-])C(=O)C1=O)C(=O)[O-]",
+                "name": "PQQ amino-acid precursor",
+            },
+            {"chebi_id": CHEBI_O2, "smiles": "O=O", "name": "dioxygen", "count": 3},
+        ],
+        right=[
+            {
+                "smiles": "O=C([O-])C1=CC2=C(N1)C1=C(\\N=C(C(=O)[O-])\\C=C/1C(=O)[O-])C(=O)C2=O",
+                "name": "pyrroloquinoline quinone",
+            },
+            {"chebi_id": CHEBI_H2O2, "smiles": "OO", "name": "hydrogen peroxide", "count": 2},
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water", "count": 2},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "single dioxygen" in result.explanation.lower()
+
+
 def test_ec_143_positive_sarcosine_oxidase_branch() -> None:
     cls = OxidoreductaseActingOnTheCHNH2GroupOfDonorsOxygenAsAcceptor()
     reaction = _reaction(
@@ -768,6 +808,16 @@ def test_ec_631_positive_lipoate_protein_ligase_cache_backed() -> None:
     result = cls.check_membership_impl(reaction)
 
     assert result.is_member is True
+
+
+def test_ec_631_accepts_named_polymer_ntp_coupling() -> None:
+    cls = AcidAmmoniaOrAmideLigase()
+    reaction = _load_rhea_reaction("RHEA:10752")
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "polymer" in result.explanation.lower()
 
 
 def test_ec_631_rejects_acid_amino_acid_ligase() -> None:

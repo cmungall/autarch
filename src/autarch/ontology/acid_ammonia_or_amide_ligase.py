@@ -10,9 +10,9 @@ suggests, including small-molecule amines and some polymer-linked amide
 formations. This classifier therefore models the shared chemistry: carboxylate
 activation coupled to C-N bond formation with a non-carboxylate nitrogen
 acceptor, while excluding amino-acid acceptors handled by EC 6.3.2. This is a
-deliberately precision-biased approximation, so acid-bearing polyamine
-acceptors that blur into peptide-ligase chemistry are left out rather than
-absorbed with ad hoc exceptions.
+deliberately precision-biased approximation; only the glutathione-polyamine
+case is admitted among acid-bearing acceptors because its sulfur-rich,
+phosphorus-free scaffold separates it from UDP-muramoyl peptide ligases.
 """
 
 from __future__ import annotations
@@ -72,6 +72,11 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         CHEBI_CDP,
         CHEBI_CMP,
     }
+    NTP_NAMES = frozenset({"atp", "gtp", "utp", "ctp"})
+    SPENT_NUCLEOTIDE_NAMES = frozenset(
+        {"adp", "amp", "gdp", "udp", "ump", "cdp", "cmp"}
+    )
+    PHOSPHATE_PRODUCT_NAMES = frozenset({"phosphate", "diphosphate", "polyphosphate"})
     LEFT_SPECTATOR_CHEBIS = NTP_REACTANTS | {CHEBI_H2O, CHEBI_H_PLUS}
     RIGHT_SPECTATOR_CHEBIS = SPENT_NUCLEOTIDES | {
         CHEBI_PHOSPHATE,
@@ -97,9 +102,12 @@ class AcidAmmoniaOrAmideLigase(Ligase):
                 explanation="Transport reaction - not acid-ammonia (or amide) ligation",
             )
 
+        label_text = reaction.label or ""
+
         forward_result = self._check_direction(
             reaction.left_participants,
             reaction.right_participants,
+            label_text,
         )
         if forward_result.is_member:
             return forward_result
@@ -107,6 +115,7 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         reverse_result = self._check_direction(
             reaction.right_participants,
             reaction.left_participants,
+            label_text,
         )
         if reverse_result.is_member:
             return ClassificationResult(
@@ -120,6 +129,7 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         self,
         left_participants: list[Participant],
         right_participants: list[Participant],
+        label_text: str,
     ) -> ClassificationResult:
         """Evaluate one reaction orientation."""
         if not self._has_triphosphate_coupling(left_participants, right_participants):
@@ -135,6 +145,14 @@ class AcidAmmoniaOrAmideLigase(Ligase):
             return ClassificationResult(
                 is_member=False,
                 explanation="CoA or O2 chemistry indicates a different ligase branch",
+            )
+
+        if self._has_biotin_protein_ligase_context(
+            left_participants, right_participants, label_text
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Biotin-protein ligation belongs to the specific biotin ligase branch",
             )
 
         left_reactive = [
@@ -155,7 +173,9 @@ class AcidAmmoniaOrAmideLigase(Ligase):
             )
 
         acid_donors = [
-            participant for participant in left_reactive if self._is_carboxylic_acid_like(participant)
+            participant
+            for participant in left_reactive
+            if self._is_carboxylic_acid_like(participant)
         ]
         if not acid_donors:
             return ClassificationResult(
@@ -163,7 +183,9 @@ class AcidAmmoniaOrAmideLigase(Ligase):
                 explanation="No carboxylic-acid donor detected",
             )
 
-        if acid_donors and all(self._is_bicarbonate_like(participant) for participant in acid_donors):
+        if acid_donors and all(
+            self._is_bicarbonate_like(participant) for participant in acid_donors
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="Inorganic carbon fixation/carbamoylation chemistry is outside the acid-ammonia ligase branch",
@@ -172,7 +194,11 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         nitrogen_acceptors = [
             participant
             for participant in left_reactive
-            if participant not in acid_donors and self._is_nitrogen_acceptor(participant)
+            if self._is_nitrogen_acceptor(participant)
+            and (
+                participant not in acid_donors
+                or self._is_acid_bearing_thiol_polyamine_acceptor(participant)
+            )
         ]
         if not nitrogen_acceptors:
             return ClassificationResult(
@@ -217,15 +243,49 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         right_participants: list[Participant],
     ) -> bool:
         """Check for ATP-or-similar triphosphate consumption."""
-        has_ntp = any(participant.chebi_id in cls.NTP_REACTANTS for participant in left_participants)
+        has_ntp = any(
+            participant.chebi_id in cls.NTP_REACTANTS
+            or cls._participant_name_stem(participant) in cls.NTP_NAMES
+            for participant in left_participants
+        )
         has_spent_nucleotide = any(
-            participant.chebi_id in cls.SPENT_NUCLEOTIDES for participant in right_participants
+            participant.chebi_id in cls.SPENT_NUCLEOTIDES
+            or cls._participant_name_stem(participant) in cls.SPENT_NUCLEOTIDE_NAMES
+            for participant in right_participants
         )
         has_phosphate_product = any(
-            participant.chebi_id in {CHEBI_PHOSPHATE, CHEBI_DIPHOSPHATE, CHEBI_POLYPHOSPHATE}
+            participant.chebi_id
+            in {CHEBI_PHOSPHATE, CHEBI_DIPHOSPHATE, CHEBI_POLYPHOSPHATE}
+            or cls._participant_name_stem(participant) in cls.PHOSPHATE_PRODUCT_NAMES
             for participant in right_participants
         )
         return has_ntp and has_spent_nucleotide and has_phosphate_product
+
+    @staticmethod
+    def _participant_name_stem(participant: Participant) -> str:
+        """Return a charge-free lowercase participant name prefix."""
+        return (participant.name or "").lower().split("(", maxsplit=1)[0].strip()
+
+    @classmethod
+    def _has_biotin_protein_ligase_context(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+        label_text: str,
+    ) -> bool:
+        """Reject specific biotin-protein ligase chemistry from EC 6.3.1."""
+        text = " ".join(
+            [label_text]
+            + [
+                participant.name or ""
+                for participant in left_participants + right_participants
+            ]
+        ).lower()
+        if "biotin" not in text:
+            return False
+        has_apo_holo = "apo-" in text and "holo-" in text
+        has_biotinyl_lysyl = "biotinyl" in text and "lysyl" in text
+        return has_apo_holo or has_biotinyl_lysyl
 
     @classmethod
     def _has_polymer_ligation_signature(
@@ -238,11 +298,17 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         """Fallback for polymer ligations whose generic participants lack full structure."""
         if not acid_donors or not nitrogen_acceptors:
             return False
-        left_polymers = [p for p in left_reactive if p.polymer_type in cls.POLYMER_NUCLEOPHILE_TYPES]
-        right_polymers = [p for p in right_reactive if p.polymer_type in cls.POLYMER_NUCLEOPHILE_TYPES]
+        left_polymers = [
+            p for p in left_reactive if p.polymer_type in cls.POLYMER_NUCLEOPHILE_TYPES
+        ]
+        right_polymers = [
+            p for p in right_reactive if p.polymer_type in cls.POLYMER_NUCLEOPHILE_TYPES
+        ]
         if not left_polymers or not right_polymers:
             return False
-        if not any(p.polymer_type in cls.POLYMER_NUCLEOPHILE_TYPES for p in nitrogen_acceptors):
+        if not any(
+            p.polymer_type in cls.POLYMER_NUCLEOPHILE_TYPES for p in nitrogen_acceptors
+        ):
             return False
         return any(
             left_polymer.polymer_type == right_polymer.polymer_type
@@ -259,7 +325,9 @@ class AcidAmmoniaOrAmideLigase(Ligase):
             mol = cls._resolved_mol(participant)
             if mol is None or cls.AMIDE_PATTERN is None:
                 continue
-            total += len(mol.GetSubstructMatches(cls.AMIDE_PATTERN)) * max(participant.count, 1)
+            total += len(mol.GetSubstructMatches(cls.AMIDE_PATTERN)) * max(
+                participant.count, 1
+            )
         return total
 
     @classmethod
@@ -286,6 +354,29 @@ class AcidAmmoniaOrAmideLigase(Ligase):
                 return False
             return cls._amide_bond_count([participant]) <= 2
         return False
+
+    @classmethod
+    def _is_acid_bearing_thiol_polyamine_acceptor(
+        cls, participant: Participant
+    ) -> bool:
+        """Recognize glutathione-polyamine acceptors with free amine handles."""
+        mol = cls._resolved_mol(participant)
+        if mol is None or cls.FREE_AMINE_PATTERN is None:
+            return False
+        return bool(
+            cls._is_carboxylic_acid_like(participant)
+            and mol.HasSubstructMatch(cls.FREE_AMINE_PATTERN)
+            and cls._atom_count(mol, 6) >= 12
+            and cls._atom_count(mol, 7) >= 5
+            and cls._atom_count(mol, 15) == 0
+            and cls._atom_count(mol, 16) >= 1
+            and cls._amide_bond_count([participant]) >= 3
+        )
+
+    @staticmethod
+    def _atom_count(mol: Chem.Mol, atomic_num: int) -> int:
+        """Count atoms with a given atomic number."""
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == atomic_num)
 
     @classmethod
     def _is_free_ammonia(cls, participant: Participant) -> bool:
@@ -321,8 +412,15 @@ class AcidAmmoniaOrAmideLigase(Ligase):
         carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
         oxygen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
         nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
-        phosphorus_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15)
-        return carbon_count == 1 and oxygen_count >= 3 and nitrogen_count == 0 and phosphorus_count == 0
+        phosphorus_count = sum(
+            1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15
+        )
+        return (
+            carbon_count == 1
+            and oxygen_count >= 3
+            and nitrogen_count == 0
+            and phosphorus_count == 0
+        )
 
     @classmethod
     def _resolved_mol(cls, participant: Participant) -> Chem.Mol | None:

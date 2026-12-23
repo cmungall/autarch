@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+from autarch.datamodel import Participant
 from autarch.datamodel import ClassificationResult, Reaction
-from autarch.molecules import CHEBI_ADP, CHEBI_ATP, CHEBI_GDP, CHEBI_GTP, CHEBI_H_PLUS, CHEBI_NADH, CHEBI_NADPH, CHEBI_NADP_PLUS, CHEBI_NAD_PLUS
+from autarch.molecules import (
+    CHEBI_ADP,
+    CHEBI_ATP,
+    CHEBI_GDP,
+    CHEBI_GTP,
+    CHEBI_H_PLUS,
+    CHEBI_NADH,
+    CHEBI_NADPH,
+    CHEBI_NADP_PLUS,
+    CHEBI_NAD_PLUS,
+)
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 from autarch.ontology.transport_utils import TRANSPORT_SPECTATOR_IDS, transported_pairs
 
@@ -42,6 +53,19 @@ class SecondaryActiveTransmembraneTransporterActivity(ReactionClass):
                 is_member=False,
                 explanation="Secondary active transport requires coupled substrate transport",
             )
+        if (
+            len(
+                {
+                    self._transport_identity(left_participant)
+                    for left_participant, _ in transported
+                }
+            )
+            < 2
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Secondary active transport requires distinct coupled substrates",
+            )
 
         if any(
             participant.chebi_id in self.PRIMARY_ENERGY_IDS
@@ -61,3 +85,12 @@ class SecondaryActiveTransmembraneTransporterActivity(ReactionClass):
             is_member=True,
             explanation=f"Secondary active transmembrane transporter activity: coupled {mode}",
         )
+
+    @staticmethod
+    def _transport_identity(participant: Participant) -> tuple[str, str]:
+        """Return a stable molecular identity for coupled-transport counting."""
+        if participant.chebi_id is not None:
+            return "chebi", participant.chebi_id
+        if participant.smiles is not None:
+            return "smiles", participant.smiles
+        return "name", participant.name or ""

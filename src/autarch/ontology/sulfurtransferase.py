@@ -31,6 +31,10 @@ from autarch.ontology.transferase import Transferase
 
 CHEBI_PAPS = "CHEBI:58339"
 CHEBI_PAP = "CHEBI:58343"
+CHEBI_5_DEOXYADENOSINE = "CHEBI:17319"
+CHEBI_L_METHIONINE = "CHEBI:57844"
+CHEBI_HYDROSULFIDE = "CHEBI:29919"
+FE_S_CLUSTER_CHEBIS = {"CHEBI:33722", "CHEBI:33737", "CHEBI:33738"}
 
 
 class Sulfurtransferase(Transferase):
@@ -79,6 +83,18 @@ class Sulfurtransferase(Transferase):
         CHEBI_O2,
         CHEBI_H2O2,
     }
+    SULFUR_CARRIER_THIOATE_PATTERN = Chem.MolFromSmarts("[*]NCC(=O)NCC(=O)[S-]")
+    SULFUR_CARRIER_CARBOXYLATE_PATTERN = Chem.MolFromSmarts("[*]NCC(=O)NCC(=O)[O-]")
+    SULFUR_ACCEPTOR_NAME_MARKERS = (
+        "molybdopterin",
+        "thiazol",
+        "thiouridine",
+    )
+    NON_ACCEPTOR_SULFUR_PRODUCT_CHEBIS = {
+        CHEBI_H_PLUS,
+        CHEBI_H2O,
+        CHEBI_HYDROSULFIDE,
+    }
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for sulfur transfer without nicotinamide/flavin redox chemistry."""
@@ -93,6 +109,12 @@ class Sulfurtransferase(Transferase):
             for participant in reaction.left_participants + reaction.right_participants
             if participant.chebi_id
         }
+        specialized = self._check_specialized_sulfurtransferase_contexts(
+            reaction, chebis
+        )
+        if specialized.is_member:
+            return specialized
+
         if chebis & self.REDOX_CHEBIS:
             return ClassificationResult(
                 is_member=False,
@@ -128,6 +150,131 @@ class Sulfurtransferase(Transferase):
 
         return forward
 
+    def _check_specialized_sulfurtransferase_contexts(
+        self, reaction: Reaction, chebis: set[str]
+    ) -> ClassificationResult:
+        lipoate = self._check_lipoate_synthase_context(reaction, chebis)
+        if lipoate.is_member:
+            return lipoate
+
+        carrier = self._check_sulfur_carrier_product_context(reaction)
+        if carrier.is_member:
+            return carrier
+
+        return ClassificationResult(
+            is_member=False,
+            explanation="No specialized sulfurtransferase context detected",
+        )
+
+    def _check_lipoate_synthase_context(
+        self, reaction: Reaction, chebis: set[str]
+    ) -> ClassificationResult:
+        radical_sam_products = {
+            CHEBI_SAM,
+            CHEBI_5_DEOXYADENOSINE,
+            CHEBI_L_METHIONINE,
+        }
+        if not radical_sam_products.issubset(chebis):
+            return ClassificationResult(
+                is_member=False,
+                explanation="No radical-SAM lipoate synthase context detected",
+            )
+        if not chebis & FE_S_CLUSTER_CHEBIS:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No Fe-S cluster sulfur donor detected",
+            )
+
+        reaction_text = self._reaction_text(reaction)
+        if "octanoyl" not in reaction_text or "dihydrolipoyl" not in reaction_text:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No octanoyl to dihydrolipoyl protein context detected",
+            )
+
+        if not self._has_lipoate_sulfur_insertion_pair(
+            reaction.left_participants, reaction.right_participants
+        ) and not self._has_lipoate_sulfur_insertion_pair(
+            reaction.right_participants, reaction.left_participants
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="No protein-bound sulfur insertion product detected",
+            )
+
+        return ClassificationResult(
+            is_member=True,
+            explanation=(
+                "Sulfurtransferase: radical-SAM lipoate synthase inserts "
+                "Fe-S sulfur into an octanoyl-lysyl protein"
+            ),
+        )
+
+    def _has_lipoate_sulfur_insertion_pair(
+        self,
+        substrates: list[Participant],
+        products: list[Participant],
+    ) -> bool:
+        return any(
+            self._is_protein_like(participant) and self._sulfur_count(participant) == 0
+            for participant in substrates
+        ) and any(
+            self._is_protein_like(participant) and self._sulfur_count(participant) >= 2
+            for participant in products
+        )
+
+    def _check_sulfur_carrier_product_context(
+        self, reaction: Reaction
+    ) -> ClassificationResult:
+        if self._has_sulfur_carrier_product_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Sulfurtransferase: protein sulfur carrier loses "
+                    "thiocarboxylate sulfur to a sulfurated product"
+                ),
+            )
+
+        if self._has_sulfur_carrier_product_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Sulfurtransferase: protein sulfur carrier loses "
+                    "thiocarboxylate sulfur to a sulfurated product "
+                    "(reverse reaction orientation)"
+                ),
+            )
+
+        return ClassificationResult(
+            is_member=False,
+            explanation="No protein sulfur-carrier product context detected",
+        )
+
+    def _has_sulfur_carrier_product_direction(
+        self,
+        substrates: list[Participant],
+        products: list[Participant],
+    ) -> bool:
+        has_carrier_thioate = any(
+            self._is_sulfur_carrier_thioate(participant) for participant in substrates
+        )
+        has_carrier_carboxylate = any(
+            self._is_sulfur_carrier_carboxylate(participant) for participant in products
+        )
+        if not has_carrier_thioate or not has_carrier_carboxylate:
+            return False
+
+        return any(
+            self._is_sulfurated_acceptor_product(participant)
+            for participant in products
+        )
+
     def _check_direction(
         self,
         left_participants: list[Participant],
@@ -136,12 +283,14 @@ class Sulfurtransferase(Transferase):
         left_reactive = [
             participant
             for participant in left_participants
-            if participant.chebi_id not in self.LEFT_SPECTATOR_CHEBIS and participant.get_mol() is not None
+            if participant.chebi_id not in self.LEFT_SPECTATOR_CHEBIS
+            and participant.get_mol() is not None
         ]
         right_reactive = [
             participant
             for participant in right_participants
-            if participant.chebi_id not in self.RIGHT_SPECTATOR_CHEBIS and participant.get_mol() is not None
+            if participant.chebi_id not in self.RIGHT_SPECTATOR_CHEBIS
+            and participant.get_mol() is not None
         ]
         if len(left_reactive) < 2 or len(right_reactive) < 2:
             return ClassificationResult(
@@ -186,7 +335,10 @@ class Sulfurtransferase(Transferase):
                 product_backbone = self._sulfur_stripped_scaffold(product)
                 if substrate_carbons == 0 and self._carbon_count(product) == 0:
                     non_s_counts = self._non_sulfur_heavy_atom_counts(substrate)
-                    if non_s_counts and non_s_counts == self._non_sulfur_heavy_atom_counts(product):
+                    if (
+                        non_s_counts
+                        and non_s_counts == self._non_sulfur_heavy_atom_counts(product)
+                    ):
                         donor_pairs.append((substrate, product))
                 elif substrate_backbone and substrate_backbone == product_backbone:
                     donor_pairs.append((substrate, product))
@@ -219,7 +371,8 @@ class Sulfurtransferase(Transferase):
         unmatched_sulfur_products = [
             participant
             for participant in right_reactive
-            if id(participant) not in matched_right and self._sulfur_count(participant) > 0
+            if id(participant) not in matched_right
+            and self._sulfur_count(participant) > 0
         ]
         return bool(unmatched_sulfur_products)
 
@@ -261,3 +414,80 @@ class Sulfurtransferase(Transferase):
             return ""
         Chem.RemoveStereochemistry(stripped)
         return Chem.MolToSmiles(stripped, canonical=True, isomericSmiles=False)
+
+    @classmethod
+    def _is_sulfur_carrier_thioate(cls, participant: Participant) -> bool:
+        text = cls._participant_text(participant)
+        return (
+            "sulfur-carrier protein" in text and "aminoethanethioate" in text
+        ) or cls._matches_pattern(participant, cls.SULFUR_CARRIER_THIOATE_PATTERN)
+
+    @classmethod
+    def _is_sulfur_carrier_carboxylate(cls, participant: Participant) -> bool:
+        text = cls._participant_text(participant)
+        is_named_carboxylate = (
+            "sulfur-carrier protein" in text
+            and "gly-gly" in text
+            and "aminoethanethioate" not in text
+            and "-amp" not in text
+        )
+        return is_named_carboxylate or cls._matches_pattern(
+            participant,
+            cls.SULFUR_CARRIER_CARBOXYLATE_PATTERN,
+        )
+
+    @classmethod
+    def _is_sulfur_carrier_participant(cls, participant: Participant) -> bool:
+        text = cls._participant_text(participant)
+        return (
+            "sulfur-carrier protein" in text
+            or cls._is_sulfur_carrier_thioate(participant)
+            or cls._is_sulfur_carrier_carboxylate(participant)
+        )
+
+    @classmethod
+    def _is_sulfurated_acceptor_product(cls, participant: Participant) -> bool:
+        if participant.chebi_id in cls.NON_ACCEPTOR_SULFUR_PRODUCT_CHEBIS:
+            return False
+        if cls._is_sulfur_carrier_participant(participant):
+            return False
+        if cls._sulfur_count(participant) > 0:
+            return True
+
+        text = cls._participant_text(participant)
+        return any(marker in text for marker in cls.SULFUR_ACCEPTOR_NAME_MARKERS)
+
+    @classmethod
+    def _is_protein_like(cls, participant: Participant) -> bool:
+        text = cls._participant_text(participant)
+        return (
+            (
+                participant.polymer_type is not None
+                and participant.polymer_type.value == "protein"
+            )
+            or "protein" in text
+            or (participant.smiles is not None and participant.smiles.startswith("*"))
+        )
+
+    @staticmethod
+    def _matches_pattern(participant: Participant, pattern: Chem.Mol | None) -> bool:
+        mol = participant.get_mol()
+        return (
+            pattern is not None and mol is not None and mol.HasSubstructMatch(pattern)
+        )
+
+    @staticmethod
+    def _participant_text(participant: Participant) -> str:
+        return " ".join(
+            value.lower()
+            for value in (participant.name, participant.chebi_id, participant.smiles)
+            if value
+        )
+
+    @staticmethod
+    def _reaction_text(reaction: Reaction) -> str:
+        participant_text = " ".join(
+            Sulfurtransferase._participant_text(participant)
+            for participant in reaction.all_participants()
+        )
+        return f"{reaction.label} {participant_text}".lower()

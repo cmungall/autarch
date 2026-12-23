@@ -1,13 +1,13 @@
-"""Peptidase reaction classification using pattern DSL.
+"""Peptidase reaction classification using peptide-fragment context.
 
 Peptidases are hydrolases that cleave peptide bonds in proteins and peptides.
 EC 3.4.x.x classification.
 """
 
 from autarch.datamodel import ClassificationResult, Reaction
+from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS
 from autarch.ontology.hydrolase import Hydrolase
-from autarch.pattern_dsl import var, optional, match_patterns
-from autarch.molecules import CHEBI_H2O, h_plus, p, water
+from autarch.ontology.transport_utils import is_amino_acid_or_peptide
 
 
 class Peptidase(Hydrolase):
@@ -24,28 +24,15 @@ class Peptidase(Hydrolase):
     GO_ID = "GO:0008233"  # peptidase activity
     EC_NUMBER_PREFIX = "3.4.-.-"  # Acting on peptide bonds
 
-    # Define patterns using DSL
-    PATTERNS: list[Reaction] = [
-        # Protein hydrolysis: protein + H2O → fragments + amino acids
-        var("protein") + p(water) >> var("fragment1") + var("fragment2") + optional(h_plus),
-        # Peptide cleavage: peptide + H2O → shorter peptides
-        var("peptide") + p(water) >> var("peptide1") + var("peptide2") + optional(h_plus),
-        # Aminopeptidase: protein + H2O → amino acid + shortened protein
-        var("protein") + p(water) >> var("amino_acid") + var("shortened_protein") + optional(h_plus),
-        # General proteolysis: substrate + H2O → cleaved products
-        var("substrate") + p(water) >> var("product1") + var("product2") + var("amino_acid") + optional(h_plus),
-    ]
-
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
-        """Check if reaction is a peptidase using pattern matching.
+        """Check if reaction is a peptide-bond hydrolysis.
 
         Strategy:
         1. Must be a hydrolase (parent class)
         2. Must use water for hydrolysis
-        3. Must involve protein/peptide substrates
-        4. Must produce amino acids or peptide fragments
+        3. Must involve a peptide-like substrate
+        4. Must produce at least two amino-acid or peptide fragments
         """
-        # First check if it's a hydrolase
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
             return ClassificationResult(
@@ -54,67 +41,51 @@ class Peptidase(Hydrolase):
             )
 
         # Must use water as reactant
-        has_water = any(
-            p.chebi_id == CHEBI_H2O
-            for p in reaction.left_participants
-        )
+        has_water = any(p.chebi_id == CHEBI_H2O for p in reaction.left_participants)
 
         if not has_water:
             return ClassificationResult(
                 is_member=False,
-                explanation="No water reactant - not peptide hydrolysis"
+                explanation="No water reactant - not peptide hydrolysis",
             )
 
-        # Look for protein/peptide substrates
-
-        has_protein_substrate = False
-
-        # Look for amino acid products
-        amino_acid_indicators = {
-            "CHEBI:33709",  # amino acid
-            "CHEBI:15956",  # L-alanine
-            "CHEBI:16449",  # L-arginine
-            "CHEBI:17196",  # L-asparagine
-            "CHEBI:29991",  # L-aspartic acid
-            "CHEBI:16828",  # L-cysteine
-            "CHEBI:29985",  # L-glutamic acid
-            "CHEBI:18050",  # L-glutamine
-            "CHEBI:15428",  # L-glycine
-            "CHEBI:27132",  # L-histidine
-            "CHEBI:16847",  # L-isoleucine
-            "CHEBI:25006",  # L-leucine
-            "CHEBI:16643",  # L-lysine
-            "CHEBI:16811",  # L-methionine
-            "CHEBI:17295",  # L-phenylalanine
-            "CHEBI:17203",  # L-proline
-            "CHEBI:17115",  # L-serine
-            "CHEBI:16857",  # L-threonine
-            "CHEBI:16828",  # L-tryptophan
-            "CHEBI:17895",  # L-tyrosine
-            "CHEBI:16414",  # L-valine
-        }
-
-
-        has_amino_acid_product = any(
-            p.chebi_id in amino_acid_indicators
-            for p in reaction.right_participants
-        )
-
-        # Look for peptide fragments
-        has_peptide_fragment = False
-
-        if not (has_protein_substrate or has_amino_acid_product or has_peptide_fragment):
+        substantive_substrates = [
+            participant
+            for participant in reaction.left_participants
+            if participant.chebi_id != CHEBI_H2O
+        ]
+        if not any(
+            is_amino_acid_or_peptide(participant)
+            for participant in substantive_substrates
+        ):
             return ClassificationResult(
                 is_member=False,
-                explanation="No protein/peptide substrate or amino acid products detected"
+                explanation="No peptide-like substrate detected",
             )
 
-        # Try to match patterns
-        match = match_patterns(reaction, self.PATTERNS, strict=False)
+        if any(participant.is_glycoside() for participant in substantive_substrates):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Glycosylated amino-acid substrate - glycoside hydrolysis, not peptidase",
+            )
 
-        explanation = "Peptidase: peptide bond hydrolysis"
+        if _peptide_fragment_count(reaction) < 2:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Peptide hydrolysis should yield two amino-acid/peptide fragments",
+            )
 
-        if match.matched:
-            explanation += " [pattern matched]"
+        return ClassificationResult(
+            is_member=True,
+            explanation="Peptidase: peptide bond hydrolysis yielding peptide/amino-acid fragments",
+        )
 
-        return ClassificationResult(is_member=True, explanation=explanation)
+
+def _peptide_fragment_count(reaction: Reaction) -> int:
+    """Count peptide-like product fragments, respecting participant stoichiometry."""
+    return sum(
+        max(participant.count, 1)
+        for participant in reaction.right_participants
+        if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+        if is_amino_acid_or_peptide(participant)
+    )

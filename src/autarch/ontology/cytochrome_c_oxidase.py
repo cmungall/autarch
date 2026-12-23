@@ -37,6 +37,17 @@ from autarch.molecules import (
     water,
 )
 
+CYTOCHROME_C_CHEBIS = {
+    "CHEBI:4067",  # cytochrome c
+    "CHEBI:18063",  # cytochrome c2
+}
+CYTOCHROME_C_TEXT_MARKERS = (
+    "cytochrome c",
+    "cytochrome-c",
+    "ferrocytochrome c",
+    "ferricytochrome c",
+)
+
 
 class CytochromeCOxidase(PrimaryActiveTransmembraneTransporter):
     """cytochrome c oxidase
@@ -76,19 +87,8 @@ class CytochromeCOxidase(PrimaryActiveTransmembraneTransporter):
         4. Should NOT produce CO2 (that indicates oxygenase)
         5. Should NOT involve NAD(P)H or 2-oxoglutarate
         """
-        # Cytochrome c ChEBI IDs (specific electron donors)
-        CYTOCHROME_C_CHEBIS = {
-            "CHEBI:29034",  # ferrocytochrome c (Fe2+)
-            "CHEBI:29033",  # ferricytochrome c (Fe3+)
-            "CHEBI:4067",   # cytochrome c
-            "CHEBI:18063",  # cytochrome c2
-        }
-
         # Check for cytochrome c involvement
-        has_cytochrome_c = any(
-            p.chebi_id in CYTOCHROME_C_CHEBIS
-            for p in reaction.left_participants + reaction.right_participants
-        )
+        has_cytochrome_c = _has_cytochrome_c_context(reaction)
 
         if not has_cytochrome_c:
             return ClassificationResult(
@@ -145,3 +145,13 @@ class CytochromeCOxidase(PrimaryActiveTransmembraneTransporter):
             is_member=True,
             explanation="Cytochrome C Oxidase: terminal respiratory enzyme (cyt c + O2 → H2O)"
         )
+
+
+def _has_cytochrome_c_context(reaction: Reaction) -> bool:
+    """Return True when identifiers or text identify cytochrome c."""
+    if any(participant.chebi_id in CYTOCHROME_C_CHEBIS for participant in reaction.all_participants()):
+        return True
+    text = " ".join(
+        [reaction.label or "", *(participant.name or "" for participant in reaction.all_participants())]
+    ).casefold()
+    return any(marker in text for marker in CYTOCHROME_C_TEXT_MARKERS)

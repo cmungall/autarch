@@ -30,6 +30,12 @@ from autarch.molecules import (
     water,
 )
 
+CHEBI_NH4 = "CHEBI:28938"  # ammonium
+CHEBI_L_ASPARTATE = "CHEBI:29991"
+CHEBI_IMINOSUCCINATE = "CHEBI:77875"
+CHEBI_FUMARATE = "CHEBI:29806"
+CHEBI_SUCCINATE = "CHEBI:30031"
+
 
 class PrimaryMethylamineOxidase(Oxidoreductase):
     """primary methylamine oxidase
@@ -68,6 +74,12 @@ class PrimaryMethylamineOxidase(Oxidoreductase):
 
         This covers monoamine oxidases AND amino acid oxidases.
         """
+        if self._is_l_aspartate_oxidase_branch(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Primary methylamine oxidase child: L-aspartate oxidase branch",
+            )
+
         # Use RHEA label for pattern matching
         label_lower = reaction.label.lower() if reaction.label else ""
         label_parts = label_lower.split("=")
@@ -98,7 +110,6 @@ class PrimaryMethylamineOxidase(Oxidoreductase):
 
         # Must produce NH4+ or NH3 (from deamination)
         # Use ChEBI IDs primarily, label as fallback
-        CHEBI_NH4 = "CHEBI:28938"  # ammonium
         has_ammonia_product = any(
             p.chebi_id in {CHEBI_NH3, CHEBI_NH4}
             for p in reaction.right_participants
@@ -114,4 +125,17 @@ class PrimaryMethylamineOxidase(Oxidoreductase):
         return ClassificationResult(
             is_member=True,
             explanation="Primary amine oxidase: O2 + amine → H2O2 + NH4+ + keto product"
+        )
+
+    @staticmethod
+    def _is_l_aspartate_oxidase_branch(reaction: Reaction) -> bool:
+        """Recognize exact L-aspartate oxidase children in the GO:0008131 closure."""
+        left_ids = {participant.chebi_id for participant in reaction.left_participants if participant.chebi_id}
+        right_ids = {participant.chebi_id for participant in reaction.right_participants if participant.chebi_id}
+        return (
+            left_ids == {CHEBI_L_ASPARTATE, CHEBI_O2}
+            and right_ids == {CHEBI_IMINOSUCCINATE, CHEBI_H2O2}
+        ) or (
+            left_ids == {CHEBI_FUMARATE, CHEBI_L_ASPARTATE}
+            and right_ids == {CHEBI_IMINOSUCCINATE, CHEBI_SUCCINATE}
         )

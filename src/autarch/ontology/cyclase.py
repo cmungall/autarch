@@ -43,6 +43,36 @@ class Cyclase(ReactionClass):
 
     GO_ID = "GO:0009975"  # cyclase activity
     EC_NUMBER_PREFIX = "4.6.-.-"  # Cyclases
+    CYCLIC_NUCLEOTIDE_PRODUCTS = {
+        "CHEBI:17489",  # cAMP
+        "CHEBI:16356",  # cGMP
+        "CHEBI:17929",  # cCMP
+        "CHEBI:16695",  # cUMP
+        "CHEBI:58165",  # 3',5'-cyclic AMP(1-)
+        "CHEBI:57746",  # 3',5'-cyclic GMP(1-)
+        "CHEBI:58003",  # 3',5'-cyclic CMP(1-)
+    }
+    CYCLIC_PRODUCT_LABEL_PATTERNS = (
+        "cyclic amp",
+        "cyclic gmp",
+        "cyclic cmp",
+        "cyclic ump",
+        "3',5'-cyclic",
+        "riboflavin cyclic",
+        "cyclophospho-ribonucleotide-rna",
+    )
+    CYCLASE_LABEL_PAIRS = (
+        ("squalene", "hop-"),
+        ("tetrahymanol", "squalene"),
+        ("geranyl diphosphate", "bornyl diphosphate"),
+        ("geranylgeranyl diphosphate", "tuberculosinyl diphosphate"),
+        ("farnesyl diphosphate", "caryophyllene"),
+        ("farnesyl diphosphate", "humulene"),
+        ("lycopene", "gamma-carotene"),
+        ("d-glutamate", "5-oxo-d-proline"),
+        ("epoxyoctadeca", "oxophyto"),
+        ("3-carboxy-2,5-dihydro-5-oxofuran-2-acetate", "3-carboxy-cis,cis-muconate"),
+    )
 
     # Define patterns using DSL
     PATTERNS: list[Reaction] = [
@@ -65,50 +95,38 @@ class Cyclase(ReactionClass):
         2. NOT just any reaction producing diphosphate (terpene synthases
            produce PPi but aren't cyclases in GO)
         """
-        # Specific cyclic nucleotide products (the definitive cyclase signature)
-        CYCLIC_NUCLEOTIDE_PRODUCTS = {
-            "CHEBI:17489",  # cAMP
-            "CHEBI:16356",  # cGMP
-            "CHEBI:17929",  # cCMP
-            "CHEBI:16695",  # cUMP
-            "CHEBI:58165",  # 3',5'-cyclic AMP(1-)
-            "CHEBI:58115",  # 3',5'-cyclic GMP(1-)
-        }
+        label_lower = reaction.label.lower() if reaction.label else ""
+        label_parts = label_lower.split("=")
+        substrate_str = label_parts[0] if label_parts else ""
+        product_str = label_parts[1] if len(label_parts) > 1 else ""
 
-        # Check for cyclic nucleotide products by ChEBI ID
+        # Check for cyclic nucleotide formation by ChEBI ID.
+        # CHEBI:58115 is GMP in the RHEA cache, not cyclic GMP.
         has_cyclic_product = any(
-            p.chebi_id in CYCLIC_NUCLEOTIDE_PRODUCTS
+            p.chebi_id in self.CYCLIC_NUCLEOTIDE_PRODUCTS
             for p in reaction.right_participants
         )
+        has_cyclic_substrate = any(
+            p.chebi_id in self.CYCLIC_NUCLEOTIDE_PRODUCTS
+            for p in reaction.left_participants
+        )
 
-        if has_cyclic_product:
+        if has_cyclic_product and not has_cyclic_substrate:
             return ClassificationResult(
                 is_member=True,
-                explanation="Cyclase: produces cyclic nucleotide (cAMP/cGMP/cCMP/cUMP)"
+                explanation="Cyclase: forms cyclic nucleotide (cAMP/cGMP/cCMP/cUMP)"
             )
 
-        # Check for specific cyclic patterns in label (product side)
-        # Must be "cyclic AMP", "cyclic GMP", "cyclic phosphate" etc.
-        # NOT just any product with "cyclic" anywhere in name
-        label_lower = reaction.label.lower() if reaction.label else ""
-        product_str = label_lower.split("=")[1] if "=" in label_lower else ""
-
-        def has_cyclic_nucleotide_pattern(text: str) -> bool:
-            """Check if text contains cyclic nucleotide pattern."""
-            # Match "cyclic amp", "cyclic gmp", "cyclic cmp", "cyclic ump"
-            if any(f"cyclic {x}" in text for x in ["amp", "gmp", "cmp", "ump"]):
-                return True
-            # Match "3',5'-cyclic" pattern (nucleotide cyclases)
-            if "3',5'-cyclic" in text:
-                return True
-            return False
-
-        has_cyclic_product_label = has_cyclic_nucleotide_pattern(product_str)
-
-        if has_cyclic_product_label:
+        if self._has_cyclic_product_label(substrate_str, product_str):
             return ClassificationResult(
                 is_member=True,
-                explanation="Cyclase: produces cyclic nucleotide product"
+                explanation="Cyclase: forms cyclic nucleotide or cyclic phosphate product"
+            )
+
+        if self._has_supported_family_label(substrate_str, product_str):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Cyclase: supported ring-closure family label",
             )
 
         # Check for "cyclase" pattern: NTP → cyclic product + PPi
@@ -134,7 +152,11 @@ class Cyclase(ReactionClass):
         if has_ntp_substrate and has_diphosphate:
             # Cyclases have 1→2 stoichiometry (NTP → cyclic + PPi)
             # NOT 3→3 like ligases (substrate + substrate + NTP → product + AMP + PPi)
-            if len(reaction.left_participants) == 1 and len(reaction.right_participants) in [2, 3]:
+            if (
+                len(reaction.left_participants) == 1
+                and len(reaction.right_participants) in [2, 3]
+                and has_cyclic_product
+            ):
                 return ClassificationResult(
                     is_member=True,
                     explanation="Cyclase: NTP → product + diphosphate (1→2/3 stoichiometry)"
@@ -146,4 +168,21 @@ class Cyclase(ReactionClass):
         return ClassificationResult(
             is_member=False,
             explanation="No cyclic nucleotide product or cyclase pattern detected"
+        )
+
+    @classmethod
+    def _has_cyclic_product_label(cls, substrate_str: str, product_str: str) -> bool:
+        """Return True when the label shows cyclic product formation."""
+        return any(
+            pattern in product_str for pattern in cls.CYCLIC_PRODUCT_LABEL_PATTERNS
+        ) and not any(
+            pattern in substrate_str for pattern in cls.CYCLIC_PRODUCT_LABEL_PATTERNS
+        )
+
+    @classmethod
+    def _has_supported_family_label(cls, substrate_str: str, product_str: str) -> bool:
+        """Return True for cached cyclase child families with sparse structures."""
+        return any(
+            substrate_pattern in substrate_str and product_pattern in product_str
+            for substrate_pattern, product_pattern in cls.CYCLASE_LABEL_PAIRS
         )

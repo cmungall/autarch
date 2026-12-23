@@ -7,11 +7,29 @@ from __future__ import annotations
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS, CHEBI_PHOSPHATE
-from autarch.ontology.lipid_utils import phosphate_count
+from autarch.ontology.lipid_utils import carbon_count, nitrogen_count, phosphate_count
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 from autarch.ontology.transport_utils import is_carbohydrate_or_derivative
 
 PHOSPHATE_IDS = {CHEBI_PHOSPHATE, "CHEBI:16838", "CHEBI:18367"}
+NUCLEOSIDE_PHOSPHATE_MARKERS = {
+    "nucleoside",
+    "nucleotide",
+    "ribonucleotide",
+    "mrna",
+    "trna",
+}
+
+
+def _reaction_text(reaction: Reaction) -> str:
+    """Return normalized reaction and participant text."""
+    return " ".join(
+        [reaction.label or ""]
+        + [
+            participant.name or ""
+            for participant in reaction.left_participants + reaction.right_participants
+        ]
+    ).casefold()
 
 
 class SugarPhosphataseActivity(ReactionClass):
@@ -24,6 +42,13 @@ class SugarPhosphataseActivity(ReactionClass):
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
+        text = _reaction_text(reaction)
+        if any(marker in text for marker in NUCLEOSIDE_PHOSPHATE_MARKERS):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Nucleoside/nucleotide phosphate hydrolysis is not sugar-phosphatase activity",
+            )
+
         forward = self._check_direction(reaction.left_participants, reaction.right_participants)
         if forward.is_member:
             return forward
@@ -81,6 +106,10 @@ class SugarPhosphataseActivity(ReactionClass):
 
         for substrate in substrates:
             for product in products:
+                if carbon_count(substrate) != carbon_count(product):
+                    continue
+                if nitrogen_count(substrate) != nitrogen_count(product):
+                    continue
                 if phosphate_count(substrate) == phosphate_count(product) + 1:
                     return ClassificationResult(
                         is_member=True,

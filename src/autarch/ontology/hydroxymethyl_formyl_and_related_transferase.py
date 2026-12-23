@@ -53,12 +53,6 @@ class HydroxymethylFormylAndRelatedTransferase(Transferase):
                 is_member=False,
                 explanation="ATP-dependent chemistry is not hydroxymethyl/formyl transferase activity",
             )
-        if participant_chebis & {CHEBI_NAD_PLUS, CHEBI_NADH, CHEBI_NADP_PLUS, CHEBI_NADPH}:
-            return ClassificationResult(
-                is_member=False,
-                explanation="NAD(P)-dependent redox chemistry is not hydroxymethyl/formyl transferase activity",
-            )
-
         left_ids = {
             participant.chebi_id
             for participant in reaction.left_participants
@@ -80,6 +74,16 @@ class HydroxymethylFormylAndRelatedTransferase(Transferase):
             return ClassificationResult(
                 is_member=False,
                 explanation="No tetrahydrofolate one-carbon donor/product pair detected",
+            )
+        if (
+            participant_chebis
+            & {CHEBI_NAD_PLUS, CHEBI_NADH, CHEBI_NADP_PLUS, CHEBI_NADPH}
+            and not _has_glycine_cleavage_one_carbon_signature(left_ids, right_ids)
+            and not _has_glycine_cleavage_one_carbon_signature(right_ids, left_ids)
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="NAD(P)-dependent redox chemistry is not hydroxymethyl/formyl transferase activity",
             )
 
         left_core = [
@@ -106,3 +110,23 @@ class HydroxymethylFormylAndRelatedTransferase(Transferase):
             is_member=True,
             explanation="Folate-dependent one-carbon transfer between a tetrahydrofolate carrier and a non-folate acceptor",
         )
+
+
+CHEBI_CO2 = "CHEBI:16526"
+CHEBI_GLYCINE = "CHEBI:57305"
+CHEBI_METHYLENE_THF = "CHEBI:15636"
+CHEBI_NH4 = "CHEBI:28938"
+CHEBI_THF = "CHEBI:57453"
+
+
+def _has_glycine_cleavage_one_carbon_signature(
+    substrates: set[str],
+    products: set[str],
+) -> bool:
+    """Return True for glycine/THF conversion to methylene-THF plus CO2/NH4."""
+    return (
+        CHEBI_GLYCINE in substrates
+        and CHEBI_THF in substrates
+        and CHEBI_METHYLENE_THF in products
+        and {CHEBI_CO2, CHEBI_NH4} <= products
+    )

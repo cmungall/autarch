@@ -124,6 +124,7 @@ class BiotinBiotinCarboxylCarrierProteinLigase(Ligase):
             or "protein" in product_str
             or "carboxyl-carrier" in label_lower
             or "lysyl" in label_lower
+            or _has_protein_participant(reaction)
         )
         if not has_protein_context:
             return ClassificationResult(
@@ -135,3 +136,10 @@ class BiotinBiotinCarboxylCarrierProteinLigase(Ligase):
             is_member=True,
             explanation="Biotin Ligase: ultra-specific biotin attachment to proteins"
         )
+
+
+def _has_protein_participant(reaction: Reaction) -> bool:
+    return any(
+        "protein" in (participant.name or "").lower()
+        for participant in reaction.left_participants + reaction.right_participants
+    )

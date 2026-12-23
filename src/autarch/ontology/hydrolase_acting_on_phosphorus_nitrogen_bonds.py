@@ -4,23 +4,13 @@ Catalysis of the hydrolysis of any phosphorus-nitrogen bond.
 These reactions cleave P-N bonds using water, such as phosphoamidase activity.
 """
 
-import re
+from rdkit import Chem
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
+from autarch.molecules import CHEBI_H2O, CHEBI_PHOSPHATE
 from autarch.ontology.hydrolase import Hydrolase
-from autarch.ontology.reaction_diff import ReactionDiff
 
-
-# Name patterns indicating P-N bond hydrolysis
-PN_NAME_PATTERNS = [
-    "phosphoamid",
-    "phosphoramid",
-    "phosphoramidat",
-    "phosphonamidat",
-    r"phospho.*amine",
-    "phosphorus-nitrogen",
-    "p-n bond",
-]
+CHEBI_CACHE_PHOSPHATE = "CHEBI:16838"
 
 
 class HydrolaseActingOnPhosphorusNitrogenBonds(Hydrolase):
@@ -36,69 +26,106 @@ class HydrolaseActingOnPhosphorusNitrogenBonds(Hydrolase):
 
     GO_ID = "GO:0016825"  # hydrolase activity, acting on phosphorus-nitrogen bonds
     EC_NUMBER_PREFIX = "3.9.-.-"  # EC prefix for P-N bond hydrolases
+    PN_BOND_PATTERN = Chem.MolFromSmarts("[#15]~[#7]")
+    WATER_SMILES = {"O", "[H]O[H]", "[OH2]", "O([H])[H]"}
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is hydrolysis of a P-N bond.
 
         Strategy:
-        1. Must be a hydrolase (water-mediated bond cleavage)
-        2. Check for both phosphorus and nitrogen in reactants
-        3. Check reaction/participant names for phosphoamidase patterns
-        4. Look for phosphate product + amine/ammonia product
+        1. Require water on the substrate side
+        2. Require an actual phosphorus-nitrogen bond in the substrate
+        3. Require fewer P-N bonds and phosphate on the product side
         """
-        parent_result = super().check_membership_impl(reaction)
-        if not parent_result.is_member:
+        if reaction.is_transport_reaction():
             return ClassificationResult(
                 is_member=False,
-                explanation=f"Not a hydrolase reaction: {parent_result.explanation}",
+                explanation="Transport reaction - not P-N bond hydrolysis",
             )
 
-        diff = ReactionDiff(reaction)
-        has_phosphorus = "P" in diff.reactant_elements
-        has_nitrogen = "N" in diff.reactant_elements
+        forward = self._check_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+        )
+        if forward.is_member:
+            return forward
 
-        # Check names for P-N bond patterns
-        has_pn_name = False
-        all_names = []
-        for p in reaction.left_participants + reaction.right_participants:
-            if p.name:
-                all_names.append(p.name.lower())
-
-        for name in all_names:
-            for pattern in PN_NAME_PATTERNS:
-                if re.search(pattern, name):
-                    has_pn_name = True
-                    break
-            if has_pn_name:
-                break
-
-        # Strong name-based evidence
-        if has_pn_name:
+        reverse = self._check_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+        )
+        if reverse.is_member:
             return ClassificationResult(
                 is_member=True,
-                explanation="P-N bond hydrolysis: phosphoamidase-related name pattern",
+                explanation=f"{reverse.explanation} (reverse reaction orientation)",
             )
-
-        # Structural: both P and N in reactant, with phosphate and amine products
-        if has_phosphorus and has_nitrogen:
-            has_phosphate_product = any(
-                p.chebi_id == "CHEBI:43474"
-                or (p.name and "phosphat" in p.name.lower())
-                for p in reaction.right_participants
-            )
-            has_amine_product = any(
-                p.chebi_id in ("CHEBI:16134", "CHEBI:28938")  # ammonia, ammonium
-                or (p.name and ("amine" in p.name.lower() or "ammoni" in p.name.lower()))
-                for p in reaction.right_participants
-            )
-
-            if has_phosphate_product and has_amine_product:
-                return ClassificationResult(
-                    is_member=True,
-                    explanation="P-N bond hydrolysis: P and N in substrate, phosphate + amine products",
-                )
 
         return ClassificationResult(
             is_member=False,
-            explanation="No evidence of P-N bond hydrolysis",
+            explanation="No hydrolyzed phosphorus-nitrogen bond detected",
+        )
+
+    def _check_direction(
+        self,
+        left: list[Participant],
+        right: list[Participant],
+    ) -> ClassificationResult:
+        if not self._has_water(left):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Requires water on the P-N substrate side",
+            )
+
+        left_pn_bonds = self._pn_bond_count(left)
+        if left_pn_bonds == 0:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No phosphorus-nitrogen bond on the substrate side",
+            )
+
+        right_pn_bonds = self._pn_bond_count(right)
+        if right_pn_bonds >= left_pn_bonds:
+            return ClassificationResult(
+                is_member=False,
+                explanation="P-N bond count is not reduced across the reaction",
+            )
+
+        if not self._has_phosphate_product(right):
+            return ClassificationResult(
+                is_member=False,
+                explanation="No phosphate product from P-N bond hydrolysis",
+            )
+
+        return ClassificationResult(
+            is_member=True,
+            explanation="P-N bond hydrolysis: water cleaves a phosphorus-nitrogen bond",
+        )
+
+    @classmethod
+    def _pn_bond_count(cls, participants: list[Participant]) -> int:
+        total = 0
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is None or cls.PN_BOND_PATTERN is None:
+                continue
+            total += len(mol.GetSubstructMatches(cls.PN_BOND_PATTERN)) * max(
+                participant.count, 1
+            )
+        return total
+
+    @classmethod
+    def _has_water(cls, participants: list[Participant]) -> bool:
+        return any(
+            participant.chebi_id == CHEBI_H2O or participant.smiles in cls.WATER_SMILES
+            for participant in participants
+        )
+
+    @staticmethod
+    def _has_phosphate_product(participants: list[Participant]) -> bool:
+        return any(
+            participant.chebi_id in {CHEBI_PHOSPHATE, CHEBI_CACHE_PHOSPHATE}
+            or (
+                participant.name is not None and "phosphate" in participant.name.lower()
+            )
+            for participant in participants
         )

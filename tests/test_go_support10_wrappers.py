@@ -63,6 +63,7 @@ CHEBI_PHENYLALANINE = "CHEBI:17295"
 CHEBI_NH3 = "CHEBI:16134"
 CHEBI_PHOSPHOETHANOLAMINE = "CHEBI:58190"
 CHEBI_N_METHYL_PHOSPHOETHANOLAMINE = "CHEBI:57781"
+CHEBI_TRIPHOSPHATE = "CHEBI:18036"
 CHEBI_THYMIDINE = "CHEBI:17748"
 CHEBI_DTMP = "CHEBI:63528"
 CHEBI_MENAQUINONE = "CHEBI:16374"
@@ -86,7 +87,11 @@ class ParticipantInput(TypedDict, total=False):
     polymer_type: PolymerType
 
 
-def _reaction(left: list[ParticipantInput], right: list[ParticipantInput], label: str | None = None) -> Reaction:
+def _reaction(
+    left: list[ParticipantInput],
+    right: list[ParticipantInput],
+    label: str | None = None,
+) -> Reaction:
     kwargs = {}
     if label is not None:
         kwargs["label"] = label
@@ -125,6 +130,58 @@ def _phosphoric_ester_hydrolase_reaction() -> Reaction:
     )
 
 
+def test_phosphoric_ester_hydrolase_accepts_nucleoside_triphosphoester_hydrolysis() -> (
+    None
+):
+    cls = PhosphoricEsterHydrolase()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "NC1=NC2=C(N=CN2[C@H]2C[C@H](O)[C@@H](COP(=O)([O-])OP(=O)([O-])OP(=O)([O-])[O-])O2)C(=O)N1",
+                "name": "dGTP",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {
+                "smiles": "NC1=NC2=C(N=CN2[C@H]2C[C@H](O)[C@@H](CO)O2)C(=O)N1",
+                "name": "2'-deoxyguanosine",
+            },
+            {"chebi_id": CHEBI_TRIPHOSPHATE, "name": "triphosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "triphosphoester" in result.explanation.lower()
+
+
+def test_phosphoric_ester_hydrolase_rejects_pterin_triphosphate_lyase() -> None:
+    cls = PhosphoricEsterHydrolase()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "NC1=NC2=C(N=C([C@H](O)[C@H](O)COP(=O)([O-])OP(=O)([O-])OP(=O)([O-])[O-])CN2)C(=O)N1",
+                "name": "7,8-dihydroneopterin triphosphate",
+            },
+        ],
+        right=[
+            {
+                "smiles": "[H][C@]1(C(=O)C(C)=O)CNC2=C(N1)C(=O)NC(N)=N2",
+                "name": "6-pyruvoyltetrahydropterin",
+            },
+            {"chebi_id": CHEBI_TRIPHOSPHATE, "name": "triphosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
 def _carbon_oxygen_lyase_acting_on_phosphates_reaction() -> Reaction:
     return _reaction(
         left=[
@@ -145,6 +202,250 @@ def _carbon_oxygen_lyase_acting_on_phosphates_reaction() -> Reaction:
     )
 
 
+def test_carbon_oxygen_lyase_acting_on_phosphates_accepts_copalyl_terpene_release() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "[H][C@@]12CCC(=C)[C@H](CC/C(C)=C/COP(=O)([O-])OP(=O)([O-])[O-])"
+                "[C@@]1(C)CCCC2(C)C",
+                "name": "(+)-copalyl diphosphate",
+            },
+        ],
+        right=[
+            {
+                "smiles": "[H][C@]12CCC(C(C)C)=C/C1=C/C[C@@]1([H])C(C)(C)CCC[C@]21C",
+                "name": "abieta-7,13-diene",
+            },
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "terpene synthase" in result.explanation.lower()
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_rejects_prenyl_chain_elongation() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "C=C(C)CCOP(=O)([O-])OP(=O)([O-])[O-]",
+                "name": "isopentenyl diphosphate",
+            },
+            {
+                "smiles": "CC(C)=CCC/C(C)=C/CC/C(C)=C/COP(=O)([O-])OP(=O)([O-])[O-]",
+                "name": "farnesyl diphosphate",
+            },
+        ],
+        right=[
+            {"name": "all-trans-hexaprenyl diphosphate"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_rejects_nucleotide_prenyltransferase() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:57623",
+                "smiles": "CC(C)=CCOP(=O)([O-])OP(=O)([O-])[O-]",
+                "name": "dimethylallyl diphosphate",
+            },
+            {"chebi_id": CHEBI_ADP, "name": "ADP"},
+        ],
+        right=[
+            {"name": "N(6)-(dimethylallyl)adenosine 5'-diphosphate"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_accepts_water_captured_linalool() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": CHEBI_GPP,
+                "smiles": "CC(C)=CCC/C(C)=C/COP(=O)([O-])OP(=O)([O-])[O-]",
+                "name": "geranyl diphosphate",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": "C=C[C@](C)(O)CCC=C(C)C", "name": "(R)-linalool"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "water-captured terpene" in result.explanation.lower()
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_rejects_plain_prenyl_alcohol_hydrolysis() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "CC(C)=CCC/C(C)=C/CC/C(C)=C/COP(=O)([O-])OP(=O)([O-])[O-]",
+                "name": "farnesyl diphosphate",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": "CC(C)=CCC/C(C)=C/CC/C(C)=C/CO", "name": "farnesol"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_rejects_water_coupled_prenyltransferase() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {"name": "heme b"},
+            {
+                "smiles": "CC(C)=CCC/C(C)=C/CC/C(C)=C/COP(=O)([O-])OP(=O)([O-])[O-]",
+                "name": "farnesyl diphosphate",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"name": "Fe(II)-heme o"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_accepts_phosphoethanolamine_carbonyl_elimination() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": CHEBI_PHOSPHOETHANOLAMINE,
+                "smiles": "[NH3+]CCOP(=O)([O-])[O-]",
+                "name": "phosphoethanolamine",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": "CC=O", "name": "acetaldehyde"},
+            {"chebi_id": "CHEBI:28938", "name": "ammonium"},
+            {"chebi_id": "CHEBI:16838", "name": "phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "carbonyl-rich" in result.explanation.lower()
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_accepts_methylglyoxal_synthase_shape() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "O=C(CO)COP(=O)([O-])[O-]",
+                "name": "dihydroxyacetone phosphate",
+            },
+        ],
+        right=[
+            {"smiles": "CC(=O)C=O", "name": "methylglyoxal"},
+            {"chebi_id": "CHEBI:16838", "name": "phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_rejects_plain_phosphoethanolamine_phosphatase() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": CHEBI_PHOSPHOETHANOLAMINE,
+                "smiles": "[NH3+]CCOP(=O)([O-])[O-]",
+                "name": "phosphoethanolamine",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": "NCCO", "name": "ethanolamine"},
+            {"chebi_id": "CHEBI:16838", "name": "phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_carbon_oxygen_lyase_acting_on_phosphates_rejects_pep_phosphatase() -> (
+    None
+):
+    cls = CarbonOxygenLyaseActingOnPhosphates()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "C=C(OP(=O)([O-])[O-])C(=O)[O-]",
+                "name": "phosphoenolpyruvate",
+            },
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": "CC(=O)C(=O)[O-]", "name": "pyruvate"},
+            {"chebi_id": "CHEBI:16838", "name": "phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
 def _intramolecular_transferase_reaction() -> Reaction:
     return _reaction(
         left=[{"name": "glucose 1-phosphate"}],
@@ -160,7 +461,10 @@ def _n_methyltransferase_reaction() -> Reaction:
             {"chebi_id": CHEBI_SAM, "name": "SAM"},
         ],
         right=[
-            {"chebi_id": CHEBI_N_METHYL_PHOSPHOETHANOLAMINE, "name": "N-methylethanolamine phosphate"},
+            {
+                "chebi_id": CHEBI_N_METHYL_PHOSPHOETHANOLAMINE,
+                "name": "N-methylethanolamine phosphate",
+            },
             {"chebi_id": CHEBI_SAH, "name": "SAH"},
             {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
         ],
@@ -192,12 +496,20 @@ def _nucleobase_containing_compound_kinase_reaction() -> Reaction:
 def _oxidoreductase_acting_on_nadh_or_nadph_reaction() -> Reaction:
     return _reaction(
         left=[
-            {"chebi_id": CHEBI_MENAQUINONE, "smiles": "CC1=C(C)C(=O)C=CC1=O", "name": "menaquinone"},
+            {
+                "chebi_id": CHEBI_MENAQUINONE,
+                "smiles": "CC1=C(C)C(=O)C=CC1=O",
+                "name": "menaquinone",
+            },
             {"chebi_id": CHEBI_NADPH, "name": "NADPH"},
             {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
         ],
         right=[
-            {"chebi_id": CHEBI_MENAQUINOL, "smiles": "CC1=C(C)C(O)=CC=C1O", "name": "menaquinol"},
+            {
+                "chebi_id": CHEBI_MENAQUINOL,
+                "smiles": "CC1=C(C)C(O)=CC=C1O",
+                "name": "menaquinol",
+            },
             {"chebi_id": CHEBI_NADP_PLUS, "name": "NADP+"},
         ],
     )
@@ -335,14 +647,29 @@ def _coa_ligase_reaction() -> Reaction:
     [
         (Dioxygenase, _dioxygenase_reaction),
         (PhosphoricEsterHydrolase, _phosphoric_ester_hydrolase_reaction),
-        (CarbonOxygenLyaseActingOnPhosphates, _carbon_oxygen_lyase_acting_on_phosphates_reaction),
+        (
+            CarbonOxygenLyaseActingOnPhosphates,
+            _carbon_oxygen_lyase_acting_on_phosphates_reaction,
+        ),
         (IntramolecularTransferase, _intramolecular_transferase_reaction),
         (NMethyltransferase, _n_methyltransferase_reaction),
         (CarbonNitrogenLyase, _carbon_nitrogen_lyase_reaction),
-        (NucleobaseContainingCompoundKinase, _nucleobase_containing_compound_kinase_reaction),
-        (OxidoreductaseActingOnNADHOrNADPH, _oxidoreductase_acting_on_nadh_or_nadph_reaction),
-        (HydrolaseActingOnCarbonCarbonBonds, _hydrolase_acting_on_carbon_carbon_bonds_reaction),
-        (IntramolecularOxidoreductaseTransposingCCBonds, _intramolecular_oxidoreductase_transposing_c_c_bonds_reaction),
+        (
+            NucleobaseContainingCompoundKinase,
+            _nucleobase_containing_compound_kinase_reaction,
+        ),
+        (
+            OxidoreductaseActingOnNADHOrNADPH,
+            _oxidoreductase_acting_on_nadh_or_nadph_reaction,
+        ),
+        (
+            HydrolaseActingOnCarbonCarbonBonds,
+            _hydrolase_acting_on_carbon_carbon_bonds_reaction,
+        ),
+        (
+            IntramolecularOxidoreductaseTransposingCCBonds,
+            _intramolecular_oxidoreductase_transposing_c_c_bonds_reaction,
+        ),
         (HydrolaseActingOnEtherBonds, _hydrolase_acting_on_ether_bonds_reaction),
         (Adenylyltransferase, _adenylyltransferase_reaction),
         (Acetyltransferase, _acetyltransferase_reaction),

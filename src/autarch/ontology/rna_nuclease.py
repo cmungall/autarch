@@ -10,7 +10,7 @@ This tests our ability to classify RNA-specific hydrolases and distinguish
 them from DNases and general phosphodiesterases.
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, PolymerType, Reaction
 from autarch.ontology.reaction import ReactionClass
 from autarch.pattern_dsl import var, optional
 from autarch.molecules import (
@@ -20,6 +20,29 @@ from autarch.molecules import (
     phosphate,
     water,
 )
+
+RNA_POLYMER_TYPES = {
+    PolymerType.RNA,
+    PolymerType.TRNA,
+    PolymerType.RRNA,
+    PolymerType.MRNA,
+}
+RNA_CHAIN_KEYWORDS = (
+    "rna",
+    "ribonucleotidyl",
+    "ribonucleotide-rna",
+    "oligoribonucleotide",
+    "polyribonucleotide",
+    "poly(a)",
+    "poly(u)",
+)
+DNA_CHEBIS = {
+    "CHEBI:17239",  # dCMP
+    "CHEBI:16890",  # dAMP
+    "CHEBI:16192",  # dGMP
+    "CHEBI:17013",  # dTMP
+}
+DNA_POLYMER_TYPES = {PolymerType.DNA}
 
 
 class RNANuclease(ReactionClass):
@@ -74,51 +97,36 @@ class RNANuclease(ReactionClass):
                 explanation="No H2O reactant - ribonucleases require water for hydrolysis"
             )
             
-        # RNA-related ChEBI IDs (ribonucleosides and ribonucleotides)
-        RNA_CHEBI = {
-            "CHEBI:17596",  # CMP (cytidine 5'-monophosphate)
-            "CHEBI:17659",  # AMP (adenosine 5'-monophosphate)
-            "CHEBI:17345",  # GMP (guanosine 5'-monophosphate)
-            "CHEBI:16695",  # UMP (uridine 5'-monophosphate)
-            "CHEBI:15047",  # cytidine
-            "CHEBI:16335",  # adenosine
-            "CHEBI:16750",  # guanosine
-            "CHEBI:16704",  # uridine
-        }
-
-        has_rna_substrate = any(
-            p.chebi_id in RNA_CHEBI
-            for p in reaction.left_participants
+        has_rna_chain_substrate = any(
+            _is_rna_chain(participant) for participant in reaction.left_participants
         )
-
-        has_rna_product = any(
-            p.chebi_id in RNA_CHEBI
-            for p in reaction.right_participants
-        )
-
-        if not (has_rna_substrate or has_rna_product):
+        if not has_rna_chain_substrate:
             return ClassificationResult(
                 is_member=False,
-                explanation="No RNA ChEBI IDs - ribonucleases are RNA-specific"
+                explanation="No RNA chain substrate - ribonucleases cleave RNA phosphodiester bonds"
             )
-        
-        # DNA-specific ChEBI IDs (deoxyribonucleosides)
-        DNA_CHEBI = {
-            "CHEBI:17239",  # dCMP
-            "CHEBI:16890",  # dAMP
-            "CHEBI:16192",  # dGMP
-            "CHEBI:17013",  # dTMP
-        }
 
         has_dna_components = any(
-            p.chebi_id in DNA_CHEBI
-            for p in (reaction.left_participants + reaction.right_participants)
+            _is_dna_context(participant)
+            for participant in (
+                reaction.left_participants + reaction.right_participants
+            )
         )
-
         if has_dna_components:
             return ClassificationResult(
                 is_member=False,
                 explanation="Contains DNA ChEBI IDs - this is likely a DNase, not RNase"
+            )
+
+        rna_fragment_products = sum(
+            1
+            for participant in reaction.right_participants
+            if _is_rna_chain(participant)
+        )
+        if rna_fragment_products < 2:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No RNA chain fragmentation products detected"
             )
         
         # Should be reasonable stoichiometry for nuclease
@@ -140,5 +148,24 @@ class RNANuclease(ReactionClass):
         
         return ClassificationResult(
             is_member=True,
-            explanation="Ribonuclease: ultra-specific RNA hydrolysis"
+            explanation="Ribonuclease: hydrolytic cleavage of an RNA chain"
         )
+
+
+def _is_rna_chain(participant: Participant) -> bool:
+    if participant.polymer_type in RNA_POLYMER_TYPES:
+        return True
+    text = " ".join(
+        value.lower()
+        for value in (participant.name, participant.chebi_id)
+        if value
+    )
+    return any(keyword in text for keyword in RNA_CHAIN_KEYWORDS)
+
+
+def _is_dna_context(participant: Participant) -> bool:
+    if participant.polymer_type in DNA_POLYMER_TYPES:
+        return True
+    if participant.chebi_id in DNA_CHEBIS:
+        return True
+    return "dna" in (participant.name or "").lower()

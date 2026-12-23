@@ -54,6 +54,17 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
     TERMINAL_HYDROXYMETHYL_PATTERN = Chem.MolFromSmarts("[CH2X4][OX2,PX4,SX4]")
     RING_OXYGEN_PATTERN = Chem.MolFromSmarts("[O;R]")
     HYDROXYLATED_CARBON_PATTERN = Chem.MolFromSmarts("[CX4][OX2H,OX1-]")
+    OXYGENATED_SP3_CARBON_PATTERN = Chem.MolFromSmarts("[CX4][OX2,OX1-,PX4,SX4]")
+    LABEL_SUGAR_PAIR_MARKERS = (
+        ("glucose", "fructose"),
+        ("mannose", "fructose"),
+        ("ribose", "ribulose"),
+        ("ribosyl", "ribulose"),
+        ("xylose", "xylulose"),
+        ("arabinose", "ribulose"),
+        ("glucuronate", "fructuronate"),
+        ("hex-3-ulose", "fructose"),
+    )
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for aldose-ketose interconversion without external cofactors."""
@@ -63,7 +74,10 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
                 explanation="Transport reaction - not intramolecular aldose-ketose isomerization",
             )
 
-        if len(reaction.left_participants) != 1 or len(reaction.right_participants) != 1:
+        if (
+            len(reaction.left_participants) != 1
+            or len(reaction.right_participants) != 1
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="Aldose-ketose isomerases operate on a single substrate-product pair",
@@ -95,6 +109,12 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
                 explanation="Intramolecular oxidoreductase: aldose-ketose interconversion without external cofactors",
             )
 
+        if self._has_label_backed_sugar_pair(reaction, substrate, product):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Intramolecular oxidoreductase: label-backed aldose-ketose sugar interconversion",
+            )
+
         return ClassificationResult(
             is_member=False,
             explanation="No aldose-ketose structural interconversion detected",
@@ -103,9 +123,7 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
     @classmethod
     def _is_aldose_ketose_pair(cls, left: Participant, right: Participant) -> bool:
         """Accept either aldose -> ketose or ketose -> aldose orientation."""
-        return (
-            cls._is_aldose_like(left) and cls._is_ketose_like(right)
-        ) or (
+        return (cls._is_aldose_like(left) and cls._is_ketose_like(right)) or (
             cls._is_ketose_like(left) and cls._is_aldose_like(right)
         )
 
@@ -113,10 +131,14 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
     def _is_aldose_like(cls, participant: Participant) -> bool:
         """Detect aldose-like chemistry, including cyclic hemiacetal forms."""
         if cls._has_pattern(participant, cls.ALDEHYDE_PATTERN):
-            return True
+            return cls._has_open_chain_sugar_context(participant)
         ring_oxygen_count = cls._match_count(participant, cls.RING_OXYGEN_PATTERN)
-        terminal_count = cls._match_count(participant, cls.TERMINAL_HYDROXYMETHYL_PATTERN)
-        hydroxylated_carbons = cls._match_count(participant, cls.HYDROXYLATED_CARBON_PATTERN)
+        terminal_count = cls._match_count(
+            participant, cls.TERMINAL_HYDROXYMETHYL_PATTERN
+        )
+        hydroxylated_carbons = cls._match_count(
+            participant, cls.HYDROXYLATED_CARBON_PATTERN
+        )
         return (
             cls._oxygen_count(participant) >= 3
             and ring_oxygen_count >= 1
@@ -129,7 +151,7 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
     def _is_ketose_like(cls, participant: Participant) -> bool:
         """Detect ketose-like chemistry, including cyclic ketose forms."""
         if cls._has_pattern(participant, cls.KETONE_PATTERN):
-            return True
+            return cls._has_open_chain_sugar_context(participant)
         return (
             cls._oxygen_count(participant) >= 3
             and cls._match_count(participant, cls.RING_OXYGEN_PATTERN) == 1
@@ -139,9 +161,43 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
         )
 
     @classmethod
-    def _same_heavy_atom_composition(cls, left: Participant, right: Participant) -> bool:
+    def _has_open_chain_sugar_context(cls, participant: Participant) -> bool:
+        """Require an oxygenated backbone atom for open-chain carbonyl calls."""
+        return (
+            cls._oxygen_count(participant) >= 3
+            and cls._match_count(
+                participant,
+                cls.OXYGENATED_SP3_CARBON_PATTERN,
+            )
+            >= 1
+        )
+
+    @classmethod
+    def _same_heavy_atom_composition(
+        cls, left: Participant, right: Participant
+    ) -> bool:
         """Compare heavy-atom composition."""
         return cls._heavy_atom_counts(left) == cls._heavy_atom_counts(right)
+
+    @classmethod
+    def _has_label_backed_sugar_pair(
+        cls,
+        reaction: Reaction,
+        left: Participant,
+        right: Participant,
+    ) -> bool:
+        """Detect formula-conserved sugar pairs that are opaque to the SMARTS rule."""
+        text = " ".join(
+            [
+                left.name or "",
+                right.name or "",
+                reaction.label or "",
+            ]
+        ).lower()
+        return any(
+            left_marker in text and right_marker in text
+            for left_marker, right_marker in cls.LABEL_SUGAR_PAIR_MARKERS
+        )
 
     @classmethod
     def _heavy_atom_counts(cls, participant: Participant) -> Counter[int]:
@@ -150,9 +206,7 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
         if mol is None:
             return Counter()
         return Counter(
-            atom.GetAtomicNum()
-            for atom in mol.GetAtoms()
-            if atom.GetAtomicNum() != 1
+            atom.GetAtomicNum() for atom in mol.GetAtoms() if atom.GetAtomicNum() != 1
         )
 
     @staticmethod
@@ -171,7 +225,10 @@ class IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses(Isomerase):
             for participant in reaction.left_participants + reaction.right_participants
             if participant.chebi_id
         }
-        return bool(chebis & IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses.EXCLUDED_CHEBIS)
+        return bool(
+            chebis
+            & IntramolecularOxidoreductaseInterconvertingAldosesAndKetoses.EXCLUDED_CHEBIS
+        )
 
     @staticmethod
     def _match_count(participant: Participant, pattern: Chem.Mol | None) -> int:

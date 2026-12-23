@@ -2,14 +2,12 @@
 
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.molecules import CHEBI_NADH, CHEBI_NADPH, CHEBI_NADP_PLUS, CHEBI_NAD_PLUS
-from autarch.ontology.oxidoreductase_acting_on_the_aldehyde_or_oxo_group_of_donors_nad_or_nadp_as_acceptor import (
-    OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor,
+from autarch.ontology.aldehyde_dehydrogenase_nad_or_nadp import (
+    AldehydeDehydrogenaseNADOrNADP,
 )
 
 
-class AldehydeDehydrogenaseNAD(
-    OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsNADOrNADPAsAcceptor
-):
+class AldehydeDehydrogenaseNAD(AldehydeDehydrogenaseNADOrNADP):
     """aldehyde dehydrogenase (NAD+) activity."""
 
     GO_ID = "GO:0004029"
@@ -56,5 +54,5 @@ class AldehydeDehydrogenaseNAD(
 
         return ClassificationResult(
             is_member=True,
-            explanation="Aldehyde dehydrogenase (NAD+): NAD-dependent aldehyde/oxo oxidation-reduction chemistry",
+            explanation="Aldehyde dehydrogenase (NAD+): NAD-dependent aldehyde oxidation chemistry",
         )

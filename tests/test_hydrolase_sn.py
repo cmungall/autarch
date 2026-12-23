@@ -1,15 +1,39 @@
 """Tests for HydrolaseActingOnSulfurNitrogenBonds (GO:0016826)."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from autarch.datamodel import Participant, Reaction
 from autarch.io import load_reaction_from_yaml
 from autarch.ontology import HydrolaseActingOnSulfurNitrogenBonds
 from autarch.ontology.reaction_diff import ReactionDiff
 
 
 TEST_DATA_DIR = Path(__file__).parent / "input"
+
+
+def _load_rhea_reaction(rhea_id: str) -> Reaction:
+    cache_path = Path(__file__).parents[1] / "cache" / "rhea_reactions.jsonl"
+    with cache_path.open() as handle:
+        for line in handle:
+            term = json.loads(line)
+            if term.get("rhea_id") != rhea_id:
+                continue
+            reaction = term["reaction"]
+            return Reaction(
+                left_participants=[
+                    Participant(**participant)
+                    for participant in reaction["left_participants"]
+                ],
+                right_participants=[
+                    Participant(**participant)
+                    for participant in reaction["right_participants"]
+                ],
+                label=term.get("label", ""),
+            )
+    raise AssertionError(f"Missing cached RHEA reaction: {rhea_id}")
 
 
 class TestHydrolaseActingOnSulfurNitrogenBonds:
@@ -113,6 +137,20 @@ class TestHydrolaseActingOnSulfurNitrogenBonds:
             f"RHEA:11444 (sulfate ester) should NOT be S-N hydrolase: {result.explanation}"
         )
         # The key point is that it's not classified as S-N hydrolase, regardless of the reason
+
+    @pytest.mark.parametrize("rhea_id", ["RHEA:15517", "RHEA:31647"])
+    def test_cached_sulfate_ester_contexts_are_not_sn_hydrolysis(
+        self,
+        classifier,
+        rhea_id: str,
+    ):
+        """Sulfate ester or glycosidic hydrolysis must not infer S-N cleavage."""
+        reaction = _load_rhea_reaction(rhea_id)
+        result = classifier.check_membership_impl(reaction)
+
+        assert not result.is_member, (
+            f"{rhea_id} should not be S-N hydrolase: {result.explanation}"
+        )
 
 
 class TestReactionDiff:

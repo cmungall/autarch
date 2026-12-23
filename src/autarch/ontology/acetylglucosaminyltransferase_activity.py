@@ -13,3 +13,10 @@ class AcetylglucosaminyltransferaseActivity(SpecificHexosyltransferaseActivity):
     CONCEPT_PHRASE = "acetylglucosaminyltransferase activity"
     DONOR_IDS = frozenset({"CHEBI:57705"})
     PRODUCT_IDS = frozenset({CHEBI_UDP})
+    TRANSFER_PRODUCT_NAME_MARKERS = frozenset(
+        {
+            "glcnac",
+            "n-acetyl-alpha-d-glucosaminyl",
+            "n-acetyl-beta-d-glucosaminyl",
+        }
+    )

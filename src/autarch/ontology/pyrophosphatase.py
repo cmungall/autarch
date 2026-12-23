@@ -32,6 +32,24 @@ class Pyrophosphatase(Hydrolase):
                 explanation="Transport reaction - not pyrophosphatase",
             )
 
+        if _has_generic_polyphosphate_chain_hydrolysis_label(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Pyrophosphatase: generic polyphosphate chain hydrolysis "
+                    "to phosphate"
+                ),
+            )
+
+        if _has_mrna_cap_triphosphate_pyrophosphatase_label(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Pyrophosphatase: mRNA cap triphosphate hydrolysis to "
+                    "methylated guanosine phosphate and phosphorylated mRNA"
+                ),
+            )
+
         water_count = sum(
             participant.count
             for participant in reaction.left_participants
@@ -72,18 +90,27 @@ class Pyrophosphatase(Hydrolase):
                 is_member=False,
                 explanation="Substrate lacks a phosphoric anhydride (P-O-P) bond",
             )
-        if self._largest_anhydride_phosphorus_component_size(substrate) != substrate_p_count:
-            return ClassificationResult(
-                is_member=False,
-                explanation="Substrate contains disconnected phosphorus domains beyond a single anhydride chain",
-            )
 
         phosphorus_products = [
             participant
             for participant in right_reactive
             if self._atom_count(participant, 15) > 0
         ]
-        phosphorus_product_slots = sum(max(participant.count, 1) for participant in phosphorus_products)
+        if (
+            self._largest_anhydride_phosphorus_component_size(substrate)
+            != substrate_p_count
+        ):
+            if not self._has_shrinking_anhydride_component(
+                substrate, phosphorus_products
+            ):
+                return ClassificationResult(
+                    is_member=False,
+                    explanation="Substrate contains disconnected phosphorus domains beyond a single anhydride chain",
+                )
+
+        phosphorus_product_slots = sum(
+            max(participant.count, 1) for participant in phosphorus_products
+        )
         if phosphorus_product_slots < 2:
             return ClassificationResult(
                 is_member=False,
@@ -100,7 +127,8 @@ class Pyrophosphatase(Hydrolase):
             )
 
         if self._is_organophosphorus(substrate) and not any(
-            self._is_organophosphorus(participant) for participant in phosphorus_products
+            self._is_organophosphorus(participant)
+            for participant in phosphorus_products
         ):
             return ClassificationResult(
                 is_member=False,
@@ -121,31 +149,81 @@ class Pyrophosphatase(Hydrolase):
 
     @classmethod
     def _is_organophosphorus(cls, participant: Participant) -> bool:
-        return cls._atom_count(participant, 15) > 0 and cls._atom_count(participant, 6) > 0
+        return (
+            cls._atom_count(participant, 15) > 0 and cls._atom_count(participant, 6) > 0
+        )
 
     @classmethod
     def _has_phosphoric_anhydride(cls, participant: Participant) -> bool:
         if cls.PHOSPHORIC_ANHYDRIDE_PATTERN is None:
             return False
         mol = participant.get_mol()
-        return mol is not None and mol.HasSubstructMatch(cls.PHOSPHORIC_ANHYDRIDE_PATTERN)
+        return mol is not None and mol.HasSubstructMatch(
+            cls.PHOSPHORIC_ANHYDRIDE_PATTERN
+        )
+
+    @classmethod
+    def _has_shrinking_anhydride_component(
+        cls,
+        substrate: Participant,
+        phosphorus_products: list[Participant],
+    ) -> bool:
+        """Check extra-phosphate substrates by the cleaved anhydride component."""
+        substrate_component_sizes = cls._anhydride_phosphorus_component_sizes(substrate)
+        if not substrate_component_sizes:
+            return False
+
+        organic_products = [
+            product
+            for product in phosphorus_products
+            if cls._is_organophosphorus(product)
+        ]
+        if len(organic_products) != 1:
+            return False
+
+        product_component_sizes = cls._anhydride_phosphorus_component_sizes(
+            organic_products[0]
+        )
+        largest_product_component = (
+            max(product_component_sizes) if product_component_sizes else 1
+        )
+        if largest_product_component >= max(substrate_component_sizes):
+            return False
+
+        substrate_p_count = cls._atom_count(substrate, 15)
+        product_p_count = sum(
+            cls._atom_count(product, 15) * max(product.count, 1)
+            for product in phosphorus_products
+        )
+        return product_p_count == substrate_p_count
 
     @staticmethod
     def _largest_anhydride_phosphorus_component_size(participant: Participant) -> int:
+        component_sizes = Pyrophosphatase._anhydride_phosphorus_component_sizes(
+            participant
+        )
+        return max(component_sizes, default=0)
+
+    @staticmethod
+    def _anhydride_phosphorus_component_sizes(participant: Participant) -> list[int]:
         mol = participant.get_mol()
         if mol is None:
-            return 0
+            return []
 
-        phosphorus_atoms = [atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15]
+        phosphorus_atoms = [
+            atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15
+        ]
         if not phosphorus_atoms:
-            return 0
+            return []
 
         adjacency: dict[int, set[int]] = {idx: set() for idx in phosphorus_atoms}
         for atom in mol.GetAtoms():
             if atom.GetAtomicNum() != 8:
                 continue
             phosphorus_neighbors = [
-                neighbor.GetIdx() for neighbor in atom.GetNeighbors() if neighbor.GetAtomicNum() == 15
+                neighbor.GetIdx()
+                for neighbor in atom.GetNeighbors()
+                if neighbor.GetAtomicNum() == 15
             ]
             if len(phosphorus_neighbors) < 2:
                 continue
@@ -155,7 +233,7 @@ class Pyrophosphatase(Hydrolase):
                     adjacency[other_idx].add(phosphorus_idx)
 
         visited: set[int] = set()
-        largest_component = 0
+        component_sizes: list[int] = []
         for phosphorus_idx in phosphorus_atoms:
             if phosphorus_idx in visited:
                 continue
@@ -168,5 +246,52 @@ class Pyrophosphatase(Hydrolase):
                 visited.add(current_idx)
                 component_size += 1
                 stack.extend(adjacency[current_idx] - visited)
-            largest_component = max(largest_component, component_size)
-        return largest_component
+            component_sizes.append(component_size)
+        return component_sizes
+
+
+def _has_generic_polyphosphate_chain_hydrolysis_label(reaction: Reaction) -> bool:
+    """Recognize generic polyphosphate hydrolysis when no structure is available."""
+    sides = _label_sides(reaction)
+    if sides is None:
+        return False
+
+    left_label, right_label = sides
+    return (
+        "[phosphate](n+1)" in left_label
+        and "n h2o" in left_label
+        and "(n+1) phosphate" in right_label
+        and "n h(+)" in right_label
+    )
+
+
+def _has_mrna_cap_triphosphate_pyrophosphatase_label(reaction: Reaction) -> bool:
+    """Recognize generic mRNA-cap pyrophosphate cleavage labels."""
+    sides = _label_sides(reaction)
+    if sides is None:
+        return False
+
+    left_label, right_label = sides
+    if (
+        "5'-end (n(7)-methyl 5'-triphosphoguanosine)-ribonucleoside in mrna"
+        not in left_label
+        or "h2o" not in left_label
+    ):
+        return False
+
+    return (
+        "n(7)-methyl-gdp" in right_label
+        and "5'-end phospho-ribonucleoside in mrna" in right_label
+    ) or (
+        "n(7)-methyl-gmp" in right_label
+        and "5'-end diphospho-ribonucleoside in mrna" in right_label
+    )
+
+
+def _label_sides(reaction: Reaction) -> tuple[str, str] | None:
+    """Return normalized reaction-label sides."""
+    label = " ".join((reaction.label or "").casefold().split())
+    if "=" not in label:
+        return None
+    left_label, right_label = label.split("=", maxsplit=1)
+    return left_label, right_label

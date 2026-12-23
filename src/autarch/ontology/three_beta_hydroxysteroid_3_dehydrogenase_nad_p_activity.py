@@ -10,8 +10,8 @@ from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import CHEBI_H_PLUS, CHEBI_NADPH, CHEBI_NADP_PLUS
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 
-HYDROXYSTEROID_IDS = {"CHEBI:18378", "CHEBI:1949"}
-OXOSTEROID_IDS = {"CHEBI:16495", "CHEBI:136486"}
+HYDROXYSTEROID_IDS = {"CHEBI:18378", "CHEBI:1949", "CHEBI:36836"}
+OXOSTEROID_IDS = {"CHEBI:16495", "CHEBI:136486", "CHEBI:47788"}
 
 
 class ThreeBetaHydroxysteroid3DehydrogenaseNADPActivity(ReactionClass):

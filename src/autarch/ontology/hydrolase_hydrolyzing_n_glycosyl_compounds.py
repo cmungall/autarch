@@ -20,6 +20,19 @@ from autarch.ontology.hydrolase import Hydrolase
 from autarch.pattern_dsl import var, optional
 from autarch.molecules import h_plus, p, water
 
+ADP_RIBOSE_PRODUCTS = {"CHEBI:57967", "CHEBI:58673"}
+ADP_RIBOSYLATED_ARGININE_SUBSTRATES = {
+    "CHEBI:83960",
+    "CHEBI:142554",
+    "CHEBI:60267",
+}
+ARGININE_PRODUCTS = {"CHEBI:29965", "CHEBI:32682"}
+ASPARTYL_GLCNAC_SUBSTRATES = {"CHEBI:58080"}
+ASPARAGINE_PRODUCTS = {"CHEBI:58048"}
+N_ACETYL_GLCNAC_PRODUCTS = {"CHEBI:506227"}
+NAD_NADP_SUBSTRATES = {"CHEBI:57540", "CHEBI:58349"}
+NICOTINAMIDE_PRODUCTS = {"CHEBI:17154"}
+
 
 class HydrolaseHydrolyzingNGlycosylCompounds(Hydrolase):
     """hydrolase hydrolyzing N-glycosyl compounds
@@ -94,7 +107,7 @@ class HydrolaseHydrolyzingNGlycosylCompounds(Hydrolase):
             "CHEBI:17368",  # hypoxanthine
             "CHEBI:17712",  # xanthine
             "CHEBI:27468",  # 7-methylxanthine (from methylated nucleosides)
-            "CHEBI:17802",  # nicotinamide (from NAD+)
+            "CHEBI:17154",  # nicotinamide (from NAD+)
         }
 
         # Check for ribose product
@@ -149,6 +162,47 @@ class HydrolaseHydrolyzingNGlycosylCompounds(Hydrolase):
             p.chebi_id in hexose_chebi
             for p in reaction.right_participants
         ) or any(sugar in product_str for sugar in ["glucose", "galactose", "fructose", "mannose", "fucose"])
+
+        left_ids = {
+            participant.chebi_id
+            for participant in reaction.left_participants
+            if participant.chebi_id
+        }
+        right_ids = {
+            participant.chebi_id
+            for participant in reaction.right_participants
+            if participant.chebi_id
+        }
+
+        if (
+            left_ids & NAD_NADP_SUBSTRATES
+            and right_ids & ADP_RIBOSE_PRODUCTS
+            and right_ids & NICOTINAMIDE_PRODUCTS
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="N-glycosyl hydrolase: NAD(P) glycosidic bond hydrolysis to ADP-ribose and nicotinamide",
+            )
+
+        if (
+            left_ids & ADP_RIBOSYLATED_ARGININE_SUBSTRATES
+            and "CHEBI:57967" in right_ids
+            and right_ids & ARGININE_PRODUCTS
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="N-glycosyl hydrolase: ADP-ribosylarginine hydrolysis releases ADP-ribose",
+            )
+
+        if (
+            left_ids & ASPARTYL_GLCNAC_SUBSTRATES
+            and right_ids & N_ACETYL_GLCNAC_PRODUCTS
+            and right_ids & ASPARAGINE_PRODUCTS
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="N-glycosyl hydrolase: aspartylglucosaminide hydrolysis releases N-acetylglucosamine and asparagine",
+            )
 
         # Exclude CoA reactions (acyl hydrolases, not nucleosidases)
         has_coa = any(

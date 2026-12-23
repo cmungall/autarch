@@ -4,10 +4,9 @@ Peroxidases are oxidoreductases that use hydrogen peroxide as electron acceptor.
 EC 1.11.1.x classification.
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
-from autarch.ontology.oxidoreductase import Oxidoreductase
-from autarch.ontology.reaction_diff import ReactionDiff
-from autarch.pattern_dsl import var, match_patterns
+from collections import Counter
+
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import (
     CHEBI_H2O,
     CHEBI_H2O2,
@@ -16,6 +15,14 @@ from autarch.molecules import (
     p,
     water,
 )
+from autarch.ontology.oxidoreductase import Oxidoreductase
+from autarch.ontology.reaction_diff import ReactionDiff
+from autarch.pattern_dsl import match_patterns, var
+
+CHEBI_ALCOHOL = "CHEBI:30879"
+CHEBI_CYSTEINYL_PROTEIN = "CHEBI:29950"
+CHEBI_HYDROPEROXIDE = "CHEBI:35924"
+CHEBI_PROTEIN_DISULFIDE = "CHEBI:50058"
 
 
 class Peroxidase(Oxidoreductase):
@@ -34,9 +41,11 @@ class Peroxidase(Oxidoreductase):
     # Define patterns using DSL
     PATTERNS: list[Reaction] = [
         # General peroxidase: substrate + H2O2 → oxidized substrate + 2 H2O
-        var("substrate") + var("h2o2") >> var("oxidized_substrate") + p(water) + p(water),
+        var("substrate") + var("h2o2")
+        >> var("oxidized_substrate") + p(water) + p(water),
         # With proton: substrate + H2O2 + H+ → product + 2 H2O
-        var("substrate") + var("h2o2") + p(h_plus) >> var("product") + p(water) + p(water),
+        var("substrate") + var("h2o2") + p(h_plus)
+        >> var("product") + p(water) + p(water),
         # Catalase: 2 H2O2 → 2 H2O + O2
         var("h2o2_1") + var("h2o2_2") >> p(water) + p(water) + var("oxygen"),
         # Haloperoxidase: halide + H2O2 + H+ → hypohalous acid + H2O
@@ -54,9 +63,13 @@ class Peroxidase(Oxidoreductase):
         3. Must produce water as product
         4. Look for characteristic peroxidase substrates
         """
+        hydroperoxide_dithiol_reduction = self._has_hydroperoxide_dithiol_reduction(
+            reaction
+        )
+
         # First check if it's an oxidoreductase
         parent_result = super().check_membership_impl(reaction)
-        if not parent_result.is_member:
+        if not parent_result.is_member and not hydroperoxide_dithiol_reduction:
             return ClassificationResult(
                 is_member=False,
                 explanation=f"Not an oxidoreductase: {parent_result.explanation}",
@@ -64,32 +77,29 @@ class Peroxidase(Oxidoreductase):
 
         ReactionDiff(reaction)
 
-        # Must use hydrogen peroxide as substrate
-        h2o2_indicators = {
+        # Must use hydrogen peroxide or a generic hydroperoxide as substrate
+        peroxide_indicators = {
             CHEBI_H2O2,  # hydrogen peroxide
+            CHEBI_HYDROPEROXIDE,  # generic hydroperoxide
         }
 
-        has_h2o2 = any(
-            p.chebi_id in h2o2_indicators
-            for p in reaction.left_participants
+        has_peroxide_acceptor = any(
+            p.chebi_id in peroxide_indicators for p in reaction.left_participants
         )
 
-        if not has_h2o2:
+        if not has_peroxide_acceptor:
             return ClassificationResult(
-                is_member=False,
-                explanation="No hydrogen peroxide - not peroxidase"
+                is_member=False, explanation="No peroxide acceptor - not peroxidase"
             )
 
         # Must produce water (most peroxidases reduce H2O2 to H2O)
         has_water_product = any(
-            p.chebi_id == CHEBI_H2O
-            for p in reaction.right_participants
+            p.chebi_id == CHEBI_H2O for p in reaction.right_participants
         )
 
         if not has_water_product:
             return ClassificationResult(
-                is_member=False,
-                explanation="No water product - H2O2 not reduced"
+                is_member=False, explanation="No water product - H2O2 not reduced"
             )
 
         # Look for peroxidase substrates
@@ -101,47 +111,46 @@ class Peroxidase(Oxidoreductase):
         }
 
         has_peroxidase_substrate = any(
-            p.chebi_id in peroxidase_chebi
-            for p in reaction.left_participants
+            p.chebi_id in peroxidase_chebi for p in reaction.left_participants
         )
 
         # Apply exclusions before classifying as peroxidase
 
         # Exclude oxygenases (use O2, not H2O2)
         has_oxygen_substrate = any(
-            p.chebi_id == CHEBI_O2
-            for p in reaction.left_participants
+            p.chebi_id == CHEBI_O2 for p in reaction.left_participants
         )
 
         if has_oxygen_substrate:
             return ClassificationResult(
-                is_member=False,
-                explanation="Uses O2 - oxygenase, not peroxidase"
+                is_member=False, explanation="Uses O2 - oxygenase, not peroxidase"
             )
 
         # Exclude oxidases (produce H2O2, don't consume it)
         # Check if H2O2 is produced rather than consumed
         h2o2_product_count = sum(
-            1 for p in reaction.right_participants
-            if p.chebi_id in h2o2_indicators
+            1 for p in reaction.right_participants if p.chebi_id in peroxide_indicators
         )
 
         if h2o2_product_count > 0:
             return ClassificationResult(
-                is_member=False,
-                explanation="Produces H2O2 - oxidase, not peroxidase"
+                is_member=False, explanation="Produces H2O2 - oxidase, not peroxidase"
             )
 
         # Exclude hydrolases (primarily use water as substrate, not H2O2)
         has_water_substrate = any(
-            p.chebi_id == CHEBI_H2O
-            for p in reaction.left_participants
+            p.chebi_id == CHEBI_H2O for p in reaction.left_participants
         )
 
         if has_water_substrate and not has_peroxidase_substrate:
             return ClassificationResult(
-                is_member=False,
-                explanation="Hydrolase - not peroxidase"
+                is_member=False, explanation="Hydrolase - not peroxidase"
+            )
+
+        if hydroperoxide_dithiol_reduction:
+            return ClassificationResult(
+                is_member=True,
+                explanation="Peroxidase: hydroperoxide reduction by protein dithiol",
             )
 
         # Try to match patterns
@@ -151,8 +160,7 @@ class Peroxidase(Oxidoreductase):
 
         # Check for special catalase reaction (H2O2 → H2O + O2)
         has_oxygen_product = any(
-            p.chebi_id == CHEBI_O2
-            for p in reaction.right_participants
+            p.chebi_id == CHEBI_O2 for p in reaction.right_participants
         )
 
         if has_oxygen_product and len(reaction.left_participants) <= 2:
@@ -162,3 +170,25 @@ class Peroxidase(Oxidoreductase):
             explanation += " [pattern matched]"
 
         return ClassificationResult(is_member=True, explanation=explanation)
+
+    @classmethod
+    def _has_hydroperoxide_dithiol_reduction(cls, reaction: Reaction) -> bool:
+        """Check generic hydroperoxide reduction coupled to protein disulfide formation."""
+        left_counts = cls._chebi_counts(reaction.left_participants)
+        right_counts = cls._chebi_counts(reaction.right_participants)
+        return (
+            left_counts[CHEBI_HYDROPEROXIDE] >= 1
+            and left_counts[CHEBI_CYSTEINYL_PROTEIN] >= 2
+            and right_counts[CHEBI_PROTEIN_DISULFIDE] >= 1
+            and right_counts[CHEBI_ALCOHOL] >= 1
+            and right_counts[CHEBI_H2O] >= 1
+        )
+
+    @staticmethod
+    def _chebi_counts(participants: list[Participant]) -> Counter[str]:
+        counts: Counter[str] = Counter()
+        for participant in participants:
+            if participant.chebi_id is None:
+                continue
+            counts[participant.chebi_id] += max(participant.count, 1)
+        return counts

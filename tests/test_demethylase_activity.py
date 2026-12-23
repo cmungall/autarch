@@ -1,0 +1,104 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from autarch.datamodel import Participant, Reaction
+from autarch.ontology.demethylase_activity import DemethylaseActivity
+
+
+def _load_rhea_reaction(rhea_id: str) -> Reaction:
+    chebi_to_smiles = json.loads(Path("cache/chebi_smiles.json").read_text())
+    for line in Path("cache/rhea_reactions.jsonl").read_text().splitlines():
+        if not line.strip():
+            continue
+        term = json.loads(line)
+        if term["rhea_id"] == rhea_id:
+            reaction = term["reaction"]
+            return Reaction(
+                label=term["label"],
+                left_participants=[
+                    _participant(participant, chebi_to_smiles)
+                    for participant in reaction["left_participants"]
+                ],
+                right_participants=[
+                    _participant(participant, chebi_to_smiles)
+                    for participant in reaction["right_participants"]
+                ],
+            )
+    raise AssertionError(f"Missing cached RHEA reaction: {rhea_id}")
+
+
+def _participant(participant: dict, chebi_to_smiles: dict[str, str]) -> Participant:
+    chebi_id = participant.get("chebi_id")
+    smiles = participant.get("smiles") or (
+        chebi_to_smiles.get(chebi_id) if chebi_id else None
+    )
+    return Participant(
+        chebi_id=chebi_id,
+        smiles=smiles,
+        name=participant.get("name"),
+        count=participant.get("count", 1),
+        location=participant.get("location"),
+        polymer_index=participant.get("polymer_index"),
+        polymer_type=participant.get("polymer_type"),
+    )
+
+
+@pytest.mark.parametrize(
+    "rhea_id",
+    [
+        "RHEA:13021",
+        "RHEA:14917",
+        "RHEA:25286",
+        "RHEA:30299",
+        "RHEA:49516",
+        "RHEA:49520",
+    ],
+)
+def test_demethylase_accepts_supported_demethylase_contexts(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+
+    result = DemethylaseActivity().check_membership(reaction)
+
+    assert result.is_member is True
+
+
+@pytest.mark.parametrize(
+    "rhea_id",
+    [
+        "RHEA:11472",
+        "RHEA:13313",
+        "RHEA:17077",
+        "RHEA:23200",
+        "RHEA:33907",
+    ],
+)
+def test_demethylase_rejects_peroxide_releasing_amine_oxidases(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+
+    result = DemethylaseActivity().check_membership(reaction)
+
+    assert result.is_member is False
+
+
+@pytest.mark.parametrize(
+    "rhea_id",
+    [
+        "RHEA:12677",
+        "RHEA:14161",
+        "RHEA:24416",
+        "RHEA:24504",
+        "RHEA:30415",
+    ],
+)
+def test_demethylase_rejects_non_steroid_formate_oxidations(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+
+    result = DemethylaseActivity().check_membership(reaction)
+
+    assert result.is_member is False

@@ -1,6 +1,7 @@
 """Tests for GO-specific classifiers with strict concept alignment."""
 
 from autarch.datamodel import Participant, Reaction
+from autarch.ontology.alpha_amylase import AlphaAmylase
 from autarch.ontology.aldose_1_epimerase import Aldose1Epimerase
 from autarch.ontology.pectate_lyase import PectateLyase
 from autarch.ontology.pectinesterase import Pectinesterase
@@ -15,6 +16,69 @@ def _reaction(left: list[dict], right: list[dict]) -> Reaction:
         left_participants=[Participant(**p) for p in left],
         right_participants=[Participant(**p) for p in right],
     )
+
+
+def test_alpha_amylase_accepts_starch_hydrolysis() -> None:
+    cls = AlphaAmylase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": "CHEBI:28017", "name": "starch"},
+            {"chebi_id": "CHEBI:15377", "name": "water"},
+        ],
+        right=[
+            {"chebi_id": "CHEBI:17306", "name": "maltose"},
+            {"chebi_id": "CHEBI:4167", "name": "D-glucose"},
+        ],
+    )
+    reaction.label = "starch + H2O = maltose + D-glucose"
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "amylase" in result.explanation.lower()
+
+
+def test_alpha_amylase_rejects_sucrose_hydrolysis() -> None:
+    cls = AlphaAmylase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": "CHEBI:17992", "name": "sucrose"},
+            {"chebi_id": "CHEBI:15377", "name": "water"},
+        ],
+        right=[
+            {"chebi_id": "CHEBI:15903", "name": "beta-D-fructose"},
+            {"chebi_id": "CHEBI:4167", "name": "alpha-D-glucose"},
+        ],
+    )
+    reaction.label = "sucrose + H2O = beta-D-fructose + alpha-D-glucose"
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "starch" in result.explanation.lower()
+
+
+def test_alpha_amylase_rejects_trehalose_hydrolysis_with_generic_glucan_name() -> None:
+    cls = AlphaAmylase()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:140775",
+                "name": "1-[(1->4)-alpha-D-glucosyl]n-alpha-D-glucopyranoside",
+            },
+            {"chebi_id": "CHEBI:15377", "name": "water"},
+        ],
+        right=[
+            {"chebi_id": "CHEBI:15444", "name": "alpha-D-glucose"},
+            {"chebi_id": "CHEBI:15903", "name": "beta-D-glucose"},
+        ],
+    )
+    reaction.label = "alpha,alpha-trehalose + H2O = alpha-D-glucose + beta-D-glucose"
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "starch" in result.explanation.lower()
 
 
 def test_squalene_monooxygenase_positive() -> None:

@@ -24,11 +24,14 @@ from autarch.molecules import (
     CHEBI_NADP_PLUS,
     CHEBI_NAD_PLUS,
     CHEBI_O2,
+    PHOSPHATE_DONORS,
+    PHOSPHATE_PRODUCTS,
 )
 from autarch.ontology.oxidoreductase import Oxidoreductase
 
 CHEBI_FERREDOXIN_OXIDIZED = "CHEBI:33737"
 CHEBI_FERREDOXIN_REDUCED = "CHEBI:33738"
+CHEBI_THIOSULFATE = "CHEBI:33542"
 
 
 class OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor(Oxidoreductase):
@@ -61,6 +64,7 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor(Oxidoreducta
         CHEBI_FERREDOXIN_OXIDIZED,
         CHEBI_FERREDOXIN_REDUCED,
     }
+    OTHER_BRANCH_CHEBIS = {CHEBI_THIOSULFATE} | PHOSPHATE_DONORS | PHOSPHATE_PRODUCTS
     SPECTATOR_CHEBIS = {CHEBI_H2O, CHEBI_H_PLUS}
     THIOL_PATTERN = Chem.MolFromSmarts("[S;X2H1,X1-;!$(S(=O));!$(SS)]")
     DISULFIDE_PATTERN = Chem.MolFromSmarts("[S;X2][S;X2]")
@@ -108,6 +112,11 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor(Oxidoreducta
                 is_member=False,
                 explanation="External nicotinamide, flavin, ferredoxin, peroxide, or dioxygen cofactors indicate another sulfur redox branch",
             )
+        if chebis & self.OTHER_BRANCH_CHEBIS:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Thiosulfate or NTP/NDP-coupled sulfur chemistry indicates another sulfur branch",
+            )
 
         left_sulfur = self._sulfur_reactive(left_participants)
         right_sulfur = self._sulfur_reactive(right_participants)
@@ -148,7 +157,10 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor(Oxidoreducta
     ) -> bool:
         left_disulfides = sum(self._substructure_count(p, self.DISULFIDE_PATTERN) for p in left_sulfur)
         right_thiols = sum(self._substructure_count(p, self.THIOL_PATTERN) for p in right_sulfur)
-        return left_disulfides >= 1 and right_thiols >= 2
+        return (left_disulfides >= 1 and right_thiols >= 2) or self._has_mixed_disulfide_exchange(
+            left_sulfur,
+            right_sulfur,
+        )
 
     def _has_partner_sulfur_oxidation(
         self,
@@ -160,9 +172,35 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor(Oxidoreducta
         if left_thiols >= 2 and right_disulfides >= 1:
             return True
 
+        if self._has_mixed_disulfide_exchange(left_sulfur, right_sulfur):
+            return True
+
         left_s_oxygen = sum(self._substructure_count(p, self.SULFUR_OXYGEN_PATTERN) for p in left_sulfur)
         right_s_oxygen = sum(self._substructure_count(p, self.SULFUR_OXYGEN_PATTERN) for p in right_sulfur)
         return right_s_oxygen > left_s_oxygen
+
+    def _has_mixed_disulfide_exchange(
+        self,
+        left_sulfur: list[Participant],
+        right_sulfur: list[Participant],
+    ) -> bool:
+        """Detect thiol/disulfide exchange that conserves sulfur and disulfide count."""
+        left_thiols = sum(self._substructure_count(p, self.THIOL_PATTERN) for p in left_sulfur)
+        right_thiols = sum(self._substructure_count(p, self.THIOL_PATTERN) for p in right_sulfur)
+        left_disulfides = sum(self._substructure_count(p, self.DISULFIDE_PATTERN) for p in left_sulfur)
+        right_disulfides = sum(self._substructure_count(p, self.DISULFIDE_PATTERN) for p in right_sulfur)
+        left_s_oxygen = sum(self._substructure_count(p, self.SULFUR_OXYGEN_PATTERN) for p in left_sulfur)
+        right_s_oxygen = sum(self._substructure_count(p, self.SULFUR_OXYGEN_PATTERN) for p in right_sulfur)
+
+        return (
+            left_thiols >= 1
+            and right_thiols >= 1
+            and left_disulfides >= 1
+            and left_disulfides == right_disulfides
+            and left_s_oxygen == 0
+            and right_s_oxygen == 0
+            and self._total_sulfur(left_sulfur) == self._total_sulfur(right_sulfur)
+        )
 
     @staticmethod
     def _substructure_count(participant: Participant, pattern: Chem.Mol | None) -> int:
@@ -177,3 +215,7 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor(Oxidoreducta
         if mol is None:
             return 0
         return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 16) * max(participant.count, 1)
+
+    @classmethod
+    def _total_sulfur(cls, participants: list[Participant]) -> int:
+        return sum(cls._sulfur_count(participant) for participant in participants)

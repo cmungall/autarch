@@ -140,6 +140,12 @@ class AminoacylTRNALigase(Ligase):
                 explanation="No tRNA on both sides - not aminoacyl-tRNA synthesis"
             )
 
+        if product_str and "yl-trna" not in product_str:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No aminoacyl-tRNA product label - modified tRNA but not aminoacylation",
+            )
+
         # Exclude CoA ligases (have CoA as substrate or CoA in product name)
         CHEBI_COA = "CHEBI:57287"  # coenzyme A(4-)
         has_coa = any(
@@ -165,16 +171,18 @@ class AminoacylTRNALigase(Ligase):
                 explanation="Produces free amino acid - amino acid synthetase not tRNA synthetase"
             )
 
-        # Should be 3→3, 3→4, or 3→5 reaction
-        # (tRNA + amino acid + ATP → charged tRNA + AMP + PPi [+ H+] [+ duplicates from ETL])
+        # Should be 3→3, 3→4, or 3→5 reaction. The label-based ETL can add
+        # a duplicate text-only amino acid on the left and duplicate AMP on the
+        # right, so allow a 4-participant left side after all biochemical
+        # signature checks have passed.
         # Note: ETL may add duplicate participants during label matching
         reactant_count = len(reaction.left_participants)
         product_count = len(reaction.right_participants)
 
-        if reactant_count != 3 or product_count not in [3, 4, 5]:
+        if reactant_count not in [3, 4] or product_count not in [3, 4, 5]:
             return ClassificationResult(
                 is_member=False,
-                explanation=f"Wrong stoichiometry ({reactant_count}→{product_count}) - expected 3→3/3→4/3→5"
+                explanation=f"Wrong stoichiometry ({reactant_count}→{product_count}) - expected 3/4→3/4/5"
             )
 
         return ClassificationResult(

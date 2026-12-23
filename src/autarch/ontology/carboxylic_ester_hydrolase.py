@@ -16,6 +16,7 @@ from autarch.molecules import (
     CHEBI_NH4,
     CHEBI_O2,
 )
+from autarch.ontology.pectinesterase import Pectinesterase
 from autarch.ontology.reaction import ReactionClass
 
 
@@ -31,6 +32,13 @@ class CarboxylicEsterHydrolase(ReactionClass):
     SPECTATOR_RIGHT_CHEBIS = {CHEBI_H_PLUS}
     CARBOXYL_PATTERN = Chem.MolFromSmarts("[CX3](=[OX1])[O;H1,X1-]")
     HYDROXYL_PATTERN = Chem.MolFromSmarts("[O;H1][#6;!$(C=O)]")
+    ACYLGLYCEROL_RANKS = {
+        "CHEBI:17408": 1,  # monoacylglycerol
+        "CHEBI:18035": 2,  # diacylglycerol
+        "CHEBI:17855": 3,  # triacylglycerol
+    }
+    FATTY_ACID_PRODUCT_IDS = {"CHEBI:28868", "CHEBI:18059"}
+    GLYCEROL_PRODUCT_IDS = {"CHEBI:15734", "CHEBI:17754"}
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for hydrolysis of a carboxylic ester or lactone bond."""
@@ -39,6 +47,17 @@ class CarboxylicEsterHydrolase(ReactionClass):
                 is_member=False,
                 explanation="Transport reaction - not carboxylic ester hydrolysis",
             )
+
+        pectinesterase_result = Pectinesterase().check_membership(reaction)
+        if pectinesterase_result.is_member:
+            return ClassificationResult(
+                is_member=True,
+                explanation=f"Carboxylic ester hydrolase via {pectinesterase_result.explanation}",
+            )
+
+        acylglycerol_result = self._check_generic_acylglycerol_hydrolysis(reaction)
+        if acylglycerol_result.is_member:
+            return acylglycerol_result
 
         forward_result = self._check_direction(
             reaction.left_participants,
@@ -94,11 +113,13 @@ class CarboxylicEsterHydrolase(ReactionClass):
             participant
             for participant in left_participants
             if participant.chebi_id not in self.SPECTATOR_LEFT_CHEBIS
+            if self._is_informative_participant(participant)
         ]
         right_reactive = [
             participant
             for participant in right_participants
             if participant.chebi_id not in self.SPECTATOR_RIGHT_CHEBIS
+            if self._is_informative_participant(participant)
         ]
 
         if len(left_reactive) != 1:
@@ -176,6 +197,95 @@ class CarboxylicEsterHydrolase(ReactionClass):
             explanation="No carboxylate increase or decarboxylative ester-hydrolysis signature detected",
         )
 
+    @classmethod
+    def _check_generic_acylglycerol_hydrolysis(
+        cls,
+        reaction: Reaction,
+    ) -> ClassificationResult:
+        """Recognize generic acylglycerol lipase records with exact ChEBI ranks."""
+        if not any(
+            participant.chebi_id == CHEBI_H2O
+            for participant in reaction.left_participants
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Generic acylglycerol hydrolysis requires water",
+            )
+
+        if not any(
+            participant.chebi_id in cls.FATTY_ACID_PRODUCT_IDS
+            for participant in reaction.right_participants
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Generic acylglycerol hydrolysis requires fatty acid release",
+            )
+
+        left_rank = cls._max_acylglycerol_rank(reaction.left_participants)
+        if left_rank == 0:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No exact acylglycerol substrate detected",
+            )
+
+        right_rank = cls._max_acylglycerol_rank(reaction.right_participants)
+        if left_rank == 1:
+            if right_rank == 0 and any(
+                cls._is_glycerol_like_product(participant)
+                for participant in reaction.right_participants
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation="Carboxylic ester hydrolase: monoacylglycerol hydrolysis releases fatty acid and glycerol",
+                )
+        elif right_rank == left_rank - 1:
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carboxylic ester hydrolase: acylglycerol hydrolysis lowers acylglycerol rank and releases fatty acid",
+            )
+
+        return ClassificationResult(
+            is_member=False,
+            explanation="Acylglycerol rank does not decrease by one",
+        )
+
+    @classmethod
+    def _max_acylglycerol_rank(cls, participants: list[Participant]) -> int:
+        return max(
+            (
+                cls.ACYLGLYCEROL_RANKS.get(participant.chebi_id or "", 0)
+                for participant in participants
+            ),
+            default=0,
+        )
+
+    @classmethod
+    def _is_glycerol_like_product(cls, participant: Participant) -> bool:
+        if participant.chebi_id in cls.GLYCEROL_PRODUCT_IDS:
+            return True
+        mol = participant.get_mol()
+        if mol is None:
+            return False
+        carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+        oxygen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
+        other_heavy_atoms = [
+            atom
+            for atom in mol.GetAtoms()
+            if atom.GetAtomicNum() not in {1, 6, 8}
+        ]
+        return carbon_count == 3 and oxygen_count == 3 and not other_heavy_atoms
+
+    @staticmethod
+    def _is_informative_participant(participant: Participant) -> bool:
+        return bool(
+            participant.chebi_id
+            or participant.smiles
+            or participant.inchi
+            or participant.polymer_type
+            or participant.linkage
+            or participant.monomer
+        )
+
     @staticmethod
     def _substructure_count(participant: Participant, pattern: Chem.Mol | None) -> int:
         if pattern is None:
@@ -211,12 +321,16 @@ class CarboxylicEsterHydrolase(ReactionClass):
 
             if not double_bonded_oxygens or not single_bonded_oxygens:
                 continue
-            if non_oxygen_neighbors and any(neighbor.GetAtomicNum() != 6 for neighbor in non_oxygen_neighbors):
+            if non_oxygen_neighbors and any(
+                neighbor.GetAtomicNum() not in {0, 6}
+                for neighbor in non_oxygen_neighbors
+            ):
                 continue
 
             for oxygen in single_bonded_oxygens:
                 has_carbon_neighbor = any(
-                    neighbor.GetIdx() != atom.GetIdx() and neighbor.GetAtomicNum() == 6
+                    neighbor.GetIdx() != atom.GetIdx()
+                    and neighbor.GetAtomicNum() in {0, 6}
                     for neighbor in oxygen.GetNeighbors()
                 )
                 if has_carbon_neighbor:

@@ -15,15 +15,22 @@ from autarch.ontology.histone_methyltransferase_activity import (
     HistoneMethyltransferaseActivity,
 )
 from autarch.ontology.histone_modifying_activity import HistoneModifyingActivity
+from autarch.ontology.carbohydrate_kinase_activity import CarbohydrateKinaseActivity
+from autarch.ontology.intramolecular_transferase import IntramolecularTransferase
+from autarch.ontology.kinase import Kinase
 from autarch.ontology.lysine_n_methyltransferase_activity import (
     LysineNMethyltransferaseActivity,
 )
 from autarch.ontology.oxidoreductase_acting_on_the_ch_oh_group_of_donors_quinone_or_similar_compound_as_acceptor import (
     OxidoreductaseActingOnTheCHOHGroupOfDonorsQuinoneOrSimilarCompoundAsAcceptor,
 )
+from autarch.ontology.oxidoreductase_reducing_c_o_c_group import (
+    OxidoreductaseReducingCOCGroup,
+)
 from autarch.ontology.oxidosqualene_cyclase_activity import (
     OxidosqualeneCyclaseActivity,
 )
+from autarch.ontology.primary_methylamine_oxidase import PrimaryMethylamineOxidase
 from autarch.ontology.protein_lysine_n_methyltransferase_activity import (
     ProteinLysineNMethyltransferaseActivity,
 )
@@ -31,6 +38,7 @@ from autarch.ontology.pseudouridine_synthase_activity import (
     PseudouridineSynthaseActivity,
 )
 from autarch.ontology.s_acyltransferase_activity import SAcyltransferaseActivity
+from autarch.ontology.transferring_other_groups import TransferringOtherGroups
 from autarch.ontology.trna_guanine_methyltransferase_activity import (
     TRNAGuanineMethyltransferaseActivity,
 )
@@ -146,6 +154,62 @@ def test_batch25_positive_cached_examples(classifier, rhea_id) -> None:
     assert classifier().check_membership(reaction).is_member is True
 
 
+@pytest.mark.parametrize(
+    "rhea_id",
+    ["RHEA:32371", "RHEA:34419", "RHEA:34423", "RHEA:34427", "RHEA:34431"],
+)
+def test_reducing_c_o_c_group_accepts_cached_ec_123_examples(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert OxidoreductaseReducingCOCGroup().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:25876", "RHEA:30043"])
+def test_primary_methylamine_oxidase_accepts_l_aspartate_oxidase_children(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert PrimaryMethylamineOxidase().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:10964", "RHEA:13613", "RHEA:27473"])
+def test_carbohydrate_kinase_accepts_structural_sugar_phosphorylation(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert CarbohydrateKinaseActivity().check_membership(reaction).is_member is True
+
+
+def test_kinase_parent_delegates_carbohydrate_kinase_child() -> None:
+    reaction = _load_rhea_reaction("RHEA:13613")
+    assert Kinase().check_membership(reaction).is_member is True
+
+
+def test_carbohydrate_kinase_rejects_carbamoyl_phosphate_synthetase() -> None:
+    reaction = _load_rhea_reaction("RHEA:10152")
+    assert CarbohydrateKinaseActivity().check_membership(reaction).is_member is False
+
+
+def test_histone_methyltransferase_accepts_cached_arginine_dimethylation() -> None:
+    reaction = _load_rhea_reaction("RHEA:48108")
+    assert HistoneMethyltransferaseActivity().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:21556", "RHEA:24312"])
+def test_histone_methyltransferase_rejects_non_histone_lysine_methylation(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert HistoneMethyltransferaseActivity().check_membership(reaction).is_member is False
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:10596", "RHEA:18009", "RHEA:21992"])
+def test_histone_modifying_accepts_cached_non_methylation_branches(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert HistoneModifyingActivity().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:15277", "RHEA:45948"])
+def test_histone_modifying_rejects_non_histone_acetylation(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert HistoneModifyingActivity().check_membership(reaction).is_member is False
+
+
 def test_go_0016901_rejects_nad_branch() -> None:
     cls = OxidoreductaseActingOnTheCHOHGroupOfDonorsQuinoneOrSimilarCompoundAsAcceptor()
     reaction = _reaction(
@@ -198,6 +262,11 @@ def test_go_0016417_rejects_thioester_hydrolysis() -> None:
     assert cls.check_membership_impl(reaction).is_member is False
 
 
+def test_go_0016417_rejects_sam_redox_assembly() -> None:
+    reaction = _load_rhea_reaction("RHEA:18565")
+    assert SAcyltransferaseActivity().check_membership(reaction).is_member is False
+
+
 def test_go_0031559_rejects_uncyclized_product() -> None:
     cls = OxidosqualeneCyclaseActivity()
     reaction = _reaction(
@@ -205,6 +274,32 @@ def test_go_0031559_rejects_uncyclized_product() -> None:
         right=[{"chebi_id": CHEBI_OXIDOSQUALENE, "name": "oxidosqualene"}],
     )
     assert cls.check_membership_impl(reaction).is_member is False
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:26160", "RHEA:31875"])
+def test_go_0031559_accepts_diverse_cyclized_triterpene_products(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert OxidosqualeneCyclaseActivity().check_membership(reaction).is_member is True
+
+
+def test_go_0031559_rejects_reverse_hydrated_lyase_branch() -> None:
+    reaction = _load_rhea_reaction("RHEA:31351")
+    assert OxidosqualeneCyclaseActivity().check_membership(reaction).is_member is False
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:42532", "RHEA:14621", "RHEA:31875"])
+def test_transferring_other_groups_delegates_supported_5_4_99_children(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert TransferringOtherGroups().check_membership(reaction).is_member is True
+    assert IntramolecularTransferase().check_membership(reaction).is_member is True
+
+
+def test_transferring_other_groups_rejects_adjacent_hydrated_lyase_branch() -> None:
+    reaction = _load_rhea_reaction("RHEA:31351")
+    assert TransferringOtherGroups().check_membership(reaction).is_member is False
+    assert IntramolecularTransferase().check_membership(reaction).is_member is False
 
 
 def test_go_0016423_rejects_missing_modified_trna_product() -> None:
@@ -220,6 +315,17 @@ def test_go_0016423_rejects_missing_modified_trna_product() -> None:
         ],
     )
     assert cls.check_membership_impl(reaction).is_member is False
+
+
+def test_go_0016423_accepts_cached_trna_dimethylguanosine_branch() -> None:
+    reaction = _load_rhea_reaction("RHEA:43136")
+    assert TRNAGuanineMethyltransferaseActivity().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:42744", "RHEA:42900"])
+def test_go_0016423_rejects_rrna_guanine_methyltransferases(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert TRNAGuanineMethyltransferaseActivity().check_membership(reaction).is_member is False
 
 
 @pytest.mark.parametrize(

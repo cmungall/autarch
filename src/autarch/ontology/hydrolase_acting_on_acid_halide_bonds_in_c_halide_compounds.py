@@ -28,10 +28,15 @@ from autarch.ontology.hydrolase import Hydrolase
 
 HALIDE_CHEBI_IDS = {
     "CHEBI:17996",  # chloride
+    "CHEBI:17051",  # fluoride
     "CHEBI:24061",  # fluoride
+    "CHEBI:15858",  # bromide
     "CHEBI:29227",  # bromide
+    "CHEBI:16382",  # iodide
     "CHEBI:16788",  # iodide
 }
+
+HALOGEN_ATOMIC_NUMS = {9, 17, 35, 53}
 
 
 class HydrolaseActingOnAcidHalideBondsInCHalideCompounds(Hydrolase):
@@ -64,6 +69,7 @@ class HydrolaseActingOnAcidHalideBondsInCHalideCompounds(Hydrolase):
     RIGHT_SPECTATOR_CHEBIS = HALIDE_CHEBI_IDS | {CHEBI_H_PLUS}
     CARBON_HALIDE_PATTERN = Chem.MolFromSmarts("[c,C][F,Cl,Br,I]")
     HYDROXYL_PATTERN = Chem.MolFromSmarts("[O;H1][#6]")
+    CARBONYL_PATTERN = Chem.MolFromSmarts("[CX3]=[OX1]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for hydrolytic dehalogenation of carbon-halogen bonds."""
@@ -153,6 +159,15 @@ class HydrolaseActingOnAcidHalideBondsInCHalideCompounds(Hydrolase):
             for participant in right_reactive
         )
         if right_hydroxyl <= left_hydroxyl:
+            if self._has_polyhalide_carbonyl_hydrolysis(
+                left_reactive,
+                right_reactive,
+                right_participants,
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation="Hydrolase acting on halide bonds in C-halide compounds: mixed organic halides are hydrolyzed to a carbonyl product with halide release",
+                )
             return ClassificationResult(
                 is_member=False,
                 explanation="The organic products do not show hydroxyl substitution after halide release",
@@ -169,3 +184,70 @@ class HydrolaseActingOnAcidHalideBondsInCHalideCompounds(Hydrolase):
         if mol is None or pattern is None:
             return 0
         return len(mol.GetSubstructMatches(pattern)) * max(participant.count, 1)
+
+    @classmethod
+    def _has_polyhalide_carbonyl_hydrolysis(
+        cls,
+        left_reactive: list[Participant],
+        right_reactive: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        """Detect geminal/polyhalide hydrolysis that yields a carbonyl product."""
+        halide_products = sum(
+            max(participant.count, 1)
+            for participant in right_participants
+            if participant.chebi_id in HALIDE_CHEBI_IDS
+        )
+        if halide_products < 2:
+            return False
+
+        carbonyl_products = [
+            participant
+            for participant in right_reactive
+            if cls._substructure_count(participant, cls.CARBONYL_PATTERN) > 0
+            and cls._halogen_count(participant) == 0
+        ]
+        if not carbonyl_products:
+            return False
+
+        for substrate in left_reactive:
+            if cls._substructure_count(substrate, cls.CARBON_HALIDE_PATTERN) < 2:
+                continue
+            if len(cls._halogen_atomic_nums(substrate)) < 2:
+                continue
+            substrate_carbons = cls._atom_count(substrate, 6)
+            if substrate_carbons == 0:
+                continue
+            for product in carbonyl_products:
+                if cls._atom_count(product, 6) == substrate_carbons:
+                    return True
+        return False
+
+    @staticmethod
+    def _atom_count(participant: Participant, atomic_num: int) -> int:
+        mol = participant.get_mol()
+        if mol is None:
+            return 0
+        return sum(
+            1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == atomic_num
+        ) * max(participant.count, 1)
+
+    @staticmethod
+    def _halogen_count(participant: Participant) -> int:
+        mol = participant.get_mol()
+        if mol is None:
+            return 0
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in HALOGEN_ATOMIC_NUMS) * max(
+            participant.count, 1
+        )
+
+    @staticmethod
+    def _halogen_atomic_nums(participant: Participant) -> set[int]:
+        mol = participant.get_mol()
+        if mol is None:
+            return set()
+        return {
+            atom.GetAtomicNum()
+            for atom in mol.GetAtoms()
+            if atom.GetAtomicNum() in HALOGEN_ATOMIC_NUMS
+        }

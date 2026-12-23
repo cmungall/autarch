@@ -17,6 +17,25 @@ from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClas
 PHOSPHATE_IDS = {CHEBI_PHOSPHATE, "CHEBI:16838", "CHEBI:18367"}
 
 
+def _reaction_text(reaction: Reaction) -> str:
+    """Return normalized reaction and participant text."""
+    return " ".join(
+        [reaction.label or ""]
+        + [
+            participant.name or ""
+            for participant in reaction.left_participants + reaction.right_participants
+        ]
+    ).casefold()
+
+
+def _has_phosphatidylinositol_context(reaction: Reaction) -> bool:
+    """Return True when labels identify a phosphatidylinositol lipid."""
+    text = _reaction_text(reaction)
+    return "phosphatidylinositol" in text or (
+        "diacyl-sn-glycero" in text and "myo-inositol" in text
+    )
+
+
 class PhosphatidylinositolPhosphatePhosphataseActivity(ReactionClass):
     """phosphatidylinositol phosphate phosphatase activity.
 
@@ -28,6 +47,12 @@ class PhosphatidylinositolPhosphatePhosphataseActivity(ReactionClass):
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
+        if not _has_phosphatidylinositol_context(reaction):
+            return ClassificationResult(
+                is_member=False,
+                explanation="No phosphatidylinositol lipid context",
+            )
+
         forward = self._check_direction(
             reaction.left_participants,
             reaction.right_participants,

@@ -7,10 +7,12 @@ corresponding diphosphate and phosphate.
 from __future__ import annotations
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
-from autarch.molecules import CHEBI_H2O, CHEBI_PHOSPHATE
+from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS, CHEBI_PHOSPHATE
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 
 PHOSPHATE_IDS = {CHEBI_PHOSPHATE, "CHEBI:16838", "CHEBI:18367"}
+LEFT_SPECTATOR_IDS = {CHEBI_H2O, CHEBI_H_PLUS}
+RIGHT_SPECTATOR_IDS = PHOSPHATE_IDS | {CHEBI_H_PLUS}
 TRIPHOSPHATE_TO_DIPHOSPHATE = {
     "CHEBI:30616": "CHEBI:456216",  # ATP -> ADP
     "CHEBI:37565": "CHEBI:58189",  # GTP -> GDP
@@ -18,6 +20,19 @@ TRIPHOSPHATE_TO_DIPHOSPHATE = {
     "CHEBI:61402": "CHEBI:58280",  # UTP -> UDP
     "CHEBI:37563": "CHEBI:58069",  # ITP -> IDP
 }
+
+
+def _chemical_core(
+    participants: list[Participant],
+    spectator_ids: set[str],
+) -> list[Participant]:
+    """Return chemically substantive participants, ignoring text-only labels."""
+    return [
+        participant
+        for participant in participants
+        if participant.chebi_id not in spectator_ids
+        and (participant.chebi_id or participant.smiles)
+    ]
 
 
 class RibonucleosideTriphosphatePhosphataseActivity(ReactionClass):
@@ -31,6 +46,12 @@ class RibonucleosideTriphosphatePhosphataseActivity(ReactionClass):
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
+        if reaction.is_transport_reaction():
+            return ClassificationResult(
+                is_member=False,
+                explanation="Transport reaction - not a soluble NTP phosphatase",
+            )
+
         forward = self._check_direction(reaction.left_participants, reaction.right_participants)
         if forward.is_member:
             return forward
@@ -59,10 +80,17 @@ class RibonucleosideTriphosphatePhosphataseActivity(ReactionClass):
                 explanation="Requires phosphate release",
             )
 
-        left_ids = {participant.chebi_id for participant in left_participants if participant.chebi_id}
-        right_ids = {participant.chebi_id for participant in right_participants if participant.chebi_id}
+        left_core = _chemical_core(left_participants, LEFT_SPECTATOR_IDS)
+        right_core = _chemical_core(right_participants, RIGHT_SPECTATOR_IDS)
+
+        if len(left_core) != 1 or len(right_core) != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Requires direct NTP hydrolysis without additional substrates or products",
+            )
+
         for triphosphate, diphosphate in TRIPHOSPHATE_TO_DIPHOSPHATE.items():
-            if triphosphate in left_ids and diphosphate in right_ids:
+            if left_core[0].chebi_id == triphosphate and right_core[0].chebi_id == diphosphate:
                 return ClassificationResult(
                     is_member=True,
                     explanation="Ribonucleoside triphosphate phosphatase activity: hydrolytic conversion of an NTP to the matching NDP",

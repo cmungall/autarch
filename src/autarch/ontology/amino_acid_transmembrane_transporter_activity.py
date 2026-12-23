@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from rdkit import Chem
-
 from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.reaction import ReactionClass
-from autarch.ontology.transport_utils import reactive_transported_pairs
+from autarch.ontology.transport_utils import (
+    is_amino_acid_transport_substrate,
+    is_inorganic_cation,
+    is_monoatomic_anion,
+    reactive_transported_pairs,
+)
 
 
 class AminoAcidTransmembraneTransporterActivity(ReactionClass):
     """amino acid transmembrane transporter activity."""
 
     GO_ID = "GO:0015171"
-    ALPHA_AMINO_ACID_PATTERN = Chem.MolFromSmarts(
-        "[NX3,NX4+;!$([N+](C)(C)C)][CX4][CX3](=[OX1])[O-,$([OX2H1])]"
-    )
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for amino-acid transport across a membrane."""
@@ -32,7 +32,16 @@ class AminoAcidTransmembraneTransporterActivity(ReactionClass):
                 explanation="No transported substrate pair beyond transport spectators",
             )
 
-        if not all(self._is_amino_acid_like(left) for left, _ in transported):
+        substantive = [
+            (left, right) for left, right in transported if not _is_coupling_ion(left)
+        ]
+        if not substantive:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No transported amino-acid substrate beyond coupling ions",
+            )
+
+        if not all(is_amino_acid_transport_substrate(left) for left, _ in substantive):
             return ClassificationResult(
                 is_member=False,
                 explanation="Transported substrate is not consistently amino-acid-like",
@@ -40,16 +49,14 @@ class AminoAcidTransmembraneTransporterActivity(ReactionClass):
 
         transport_info = [
             f"{left.chebi_id or 'unknown'}: {left.location or 'unknown'}→{right.location or 'unknown'}"
-            for left, right in transported
+            for left, right in substantive
         ]
         return ClassificationResult(
             is_member=True,
             explanation=f"Amino acid transmembrane transporter: {', '.join(transport_info)}",
         )
 
-    @classmethod
-    def _is_amino_acid_like(cls, participant: Participant) -> bool:
-        mol = participant.get_mol()
-        if mol is None or cls.ALPHA_AMINO_ACID_PATTERN is None:
-            return False
-        return mol.HasSubstructMatch(cls.ALPHA_AMINO_ACID_PATTERN)
+
+def _is_coupling_ion(participant: Participant) -> bool:
+    """Return True for inorganic ions coupled to amino-acid transport."""
+    return is_inorganic_cation(participant) or is_monoatomic_anion(participant)

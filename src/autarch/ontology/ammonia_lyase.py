@@ -6,6 +6,8 @@ often forming a double bond (C=C or C=N).
 Pattern: R-CH(-NH2)-R' = R-CH=R' + NH3
 """
 
+from typing import ClassVar
+
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.ontology.lyase import Lyase
 from autarch.molecules import (
@@ -38,6 +40,38 @@ class AmmoniaLyase(Lyase):
 
     GO_ID = "GO:0016841"  # ammonia-lyase activity
     EC_NUMBER_PREFIX = "4.3.1.-"
+    SUPPORTED_CONTEXTS: ClassVar[tuple[tuple[str, tuple[str, ...], str], ...]] = (
+        (
+            "2-amino-2-deoxy-d-gluconate",
+            ("2-dehydro-3-deoxy-d-gluconate",),
+            "glucosaminate ammonia-lyase",
+        ),
+        (
+            "ethanolamine",
+            ("acetaldehyde",),
+            "ethanolamine ammonia-lyase",
+        ),
+        (
+            "o-carbamoyl-l-serine",
+            ("pyruvate", "co2"),
+            "carbamoyl-serine ammonia-lyase",
+        ),
+        (
+            "l-serine o-sulfate",
+            ("pyruvate", "sulfate"),
+            "serine-sulfate ammonia-lyase",
+        ),
+        (
+            "2,3-diaminopropanoate",
+            ("pyruvate",),
+            "diaminopropionate ammonia-lyase",
+        ),
+        (
+            "5-formimidoyltetrahydrofolate",
+            ("methenyltetrahydrofolate",),
+            "formimidoyltetrahydrofolate cyclodeaminase",
+        ),
+    )
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is an ammonia lyase.
@@ -66,24 +100,9 @@ class AmmoniaLyase(Lyase):
                 explanation="No ammonia release"
             )
 
-        # Must NOT use water as reactant (that would be deaminase/hydrolase)
-        has_water_reactant = any(
-            p.chebi_id == CHEBI_H2O
-            for p in reaction.left_participants
-        )
-
-        if has_water_reactant:
-            return ClassificationResult(
-                is_member=False,
-                explanation="Uses water - hydrolase/deaminase, not ammonia lyase"
-            )
-
-        # Ammonia lyases typically: 1 substrate → multiple products
-        # NOT 2 → 2 which is often a transferase releasing ammonia
+        # Exclude 2 → 2 reactions (transferase pattern)
         left_count = len(reaction.left_participants)
         right_count = len(reaction.right_participants)
-
-        # Exclude 2 → 2 reactions (transferase pattern)
         if left_count == 2 and right_count == 2:
             return ClassificationResult(
                 is_member=False,
@@ -101,6 +120,25 @@ class AmmoniaLyase(Lyase):
             return ClassificationResult(
                 is_member=False,
                 explanation="Uses redox cofactors - oxidoreductase, not lyase"
+            )
+
+        supported_context = self._supported_context(substrate_str, product_str)
+        if supported_context is not None:
+            return ClassificationResult(
+                is_member=True,
+                explanation=f"Ammonia-lyase: {supported_context}",
+            )
+
+        # Must NOT use water as reactant (that would be deaminase/hydrolase)
+        has_water_reactant = any(
+            p.chebi_id == CHEBI_H2O
+            for p in reaction.left_participants
+        )
+
+        if has_water_reactant:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Uses water - hydrolase/deaminase, not ammonia lyase"
             )
 
         # Characteristic amino acid substrates
@@ -169,3 +207,15 @@ class AmmoniaLyase(Lyase):
             is_member=False,
             explanation="No ammonia-lyase pattern"
         )
+
+    @classmethod
+    def _supported_context(cls, substrate_str: str, product_str: str) -> str | None:
+        """Return a compact named EC 4.3.1 context matched from the RHEA label."""
+        for substrate, products, explanation in cls.SUPPORTED_CONTEXTS:
+            if substrate == "ethanolamine":
+                substrate_matches = substrate_str.strip() == substrate
+            else:
+                substrate_matches = substrate in substrate_str
+            if substrate_matches and all(product in product_str for product in products):
+                return explanation
+        return None

@@ -1,7 +1,11 @@
-"""alcohol dehydrogenase (NADP+) activity."""
+"""Alcohol dehydrogenase (NADP+) activity."""
+
+from __future__ import annotations
+
+from typing import ClassVar
 
 from autarch.datamodel import ClassificationResult, Reaction
-from autarch.molecules import CHEBI_NADH, CHEBI_NADPH, CHEBI_NADP_PLUS, CHEBI_NAD_PLUS
+from autarch.ontology.alcohol_dehydrogenase_nad import _has_phrase, _reaction_side_text
 from autarch.ontology.oxidoreductase_acting_on_the_ch_oh_group_of_donors_nad_or_nadp_as_acceptor import (
     OxidoreductaseActingOnTheCHOHGroupOfDonorsNADOrNADPAsAcceptor,
 )
@@ -14,66 +18,54 @@ class AlcoholDehydrogenaseNADP(
 
     GO_ID = "GO:0008106"
     EC_NUMBER_PREFIX = "1.1.1.2"
+    SUPPORTED_CONTEXTS: ClassVar[
+        tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...]
+    ] = (
+        (
+            ("a primary alcohol", "nadp"),
+            ("an aldehyde", "nadph"),
+            "generic primary alcohol to aldehyde",
+        ),
+        (
+            ("a secondary alcohol", "nadp"),
+            ("a ketone", "nadph"),
+            "generic secondary alcohol to ketone",
+        ),
+        (("pyridoxine", "nadp"), ("pyridoxal", "nadph"), "pyridoxine dehydrogenase"),
+        (
+            ("3-methylbutanol", "nadp"),
+            ("3-methylbutanal", "nadph"),
+            "branched-chain alcohol dehydrogenase",
+        ),
+        (("ethanol", "nadp"), ("acetaldehyde", "nadph"), "ethanol dehydrogenase"),
+        (
+            ("all-trans-retinol", "nadp"),
+            ("all-trans-retinal", "nadph"),
+            "retinol dehydrogenase",
+        ),
+        (("l-arabinitol", "nadp"), ("l-arabinose", "nadph"), "L-arabinitol dehydrogenase"),
+        (("xylitol", "nadp"), ("d-xylose", "nadph"), "xylitol dehydrogenase"),
+    )
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
-        """Restrict alcohol dehydrogenase chemistry to the NADP branch."""
-        parent_result = super().check_membership_impl(reaction)
-        if not parent_result.is_member:
-            return parent_result
-
-        has_nad = any(
-            participant.chebi_id in {CHEBI_NAD_PLUS, CHEBI_NADH}
-            for participant in reaction.all_participants()
-        )
-        if has_nad:
+        """Check for supported NADP-specific alcohol dehydrogenase contexts."""
+        if reaction.is_transport_reaction():
             return ClassificationResult(
                 is_member=False,
-                explanation="Uses NAD(H) cofactor - not NADP+-specific alcohol dehydrogenase",
+                explanation="Transport reaction - not NADP alcohol dehydrogenase chemistry",
             )
 
-        has_nadp_left = any(
-            participant.chebi_id == CHEBI_NADP_PLUS
-            for participant in reaction.left_participants
-        )
-        has_nadph_right = any(
-            participant.chebi_id == CHEBI_NADPH
-            for participant in reaction.right_participants
-        )
-        has_nadph_left = any(
-            participant.chebi_id == CHEBI_NADPH
-            for participant in reaction.left_participants
-        )
-        has_nadp_right = any(
-            participant.chebi_id == CHEBI_NADP_PLUS
-            for participant in reaction.right_participants
-        )
-
-        if not ((has_nadp_left and has_nadph_right) or (has_nadph_left and has_nadp_right)):
-            return ClassificationResult(
-                is_member=False,
-                explanation="No NADP+/NADPH conversion pattern for alcohol dehydrogenase",
-            )
-
-        ignored_ids = {
-            CHEBI_NAD_PLUS,
-            CHEBI_NADH,
-            CHEBI_NADP_PLUS,
-            CHEBI_NADPH,
-            "CHEBI:15378",
-        }
-        left_non_cofactors = [
-            participant for participant in reaction.left_participants if participant.chebi_id not in ignored_ids
-        ]
-        right_non_cofactors = [
-            participant for participant in reaction.right_participants if participant.chebi_id not in ignored_ids
-        ]
-        if len(left_non_cofactors) != 1 or len(right_non_cofactors) != 1:
-            return ClassificationResult(
-                is_member=False,
-                explanation="Not a simple 1->1 alcohol dehydrogenase substrate/product pair",
-            )
+        substrate_str, product_str = _reaction_side_text(reaction)
+        for substrates, products, explanation in self.SUPPORTED_CONTEXTS:
+            if all(_has_phrase(substrate_str, substrate) for substrate in substrates) and all(
+                _has_phrase(product_str, product) for product in products
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation=f"Alcohol dehydrogenase (NADP+): {explanation}",
+                )
 
         return ClassificationResult(
-            is_member=True,
-            explanation="Alcohol dehydrogenase (NADP+): NADP-dependent alcohol ⇌ carbonyl chemistry",
+            is_member=False,
+            explanation="No supported NADP-specific alcohol dehydrogenase context detected",
         )

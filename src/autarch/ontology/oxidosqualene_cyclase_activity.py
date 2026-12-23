@@ -6,7 +6,7 @@ Catalysis of the cyclization of (S)-2,3-epoxysqualene to form a triterpene.
 from __future__ import annotations
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
-from autarch.molecules import CHEBI_H2O
+from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 
 CHEBI_OXIDOSQUALENE = "CHEBI:15441"
@@ -22,6 +22,15 @@ class OxidosqualeneCyclaseActivity(ReactionClass):
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
+        if any(
+            participant.chebi_id == CHEBI_H2O
+            for participant in reaction.all_participants()
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Hydrated oxidosqualene branches are ambiguous with adjacent lyase chemistry",
+            )
+
         forward = self._check_direction(
             reaction.left_participants,
             reaction.right_participants,
@@ -46,23 +55,33 @@ class OxidosqualeneCyclaseActivity(ReactionClass):
         left: list[Participant],
         right: list[Participant],
     ) -> ClassificationResult:
-        if not any(participant.chebi_id == CHEBI_OXIDOSQUALENE for participant in left):
+        left_core = [
+            participant
+            for participant in left
+            if participant.chebi_id != CHEBI_H_PLUS
+        ]
+        right_core = [
+            participant
+            for participant in right
+            if participant.chebi_id != CHEBI_H_PLUS
+        ]
+
+        if len(left_core) != 1 or left_core[0].chebi_id != CHEBI_OXIDOSQUALENE:
             return ClassificationResult(
                 is_member=False,
                 explanation="Requires (S)-2,3-epoxysqualene as the substrate scaffold",
             )
 
-        right_products = [
-            participant
-            for participant in right
-            if participant.chebi_id != CHEBI_H2O
-        ]
-        cyclized_products = [
-            participant
-            for participant in right_products
-            if participant.chebi_id != CHEBI_OXIDOSQUALENE and self._is_cyclized_triterpene(participant)
-        ]
-        if not cyclized_products:
+        if len(right_core) != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Requires one triterpene product",
+            )
+
+        product = right_core[0]
+        if product.chebi_id == CHEBI_OXIDOSQUALENE or not self._is_cyclized_triterpene(
+            product
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="Requires a cyclized triterpene-like product",
@@ -79,5 +98,6 @@ class OxidosqualeneCyclaseActivity(ReactionClass):
         if mol is None:
             return False
         carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+        oxygen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
         ring_count = mol.GetRingInfo().NumRings()
-        return carbon_count >= 25 and ring_count >= 4
+        return carbon_count == 30 and oxygen_count == 1 and ring_count >= 1

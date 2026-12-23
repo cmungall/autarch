@@ -1,12 +1,11 @@
 """Translocase linked to methyl transfer.
 
-EC 7.4 translocases use methyl group transfer energy to power active transport.
-These are extremely rare enzymes.
+Primary active transport driven by methyl-transfer chemistry.
 """
 
 from typing import ClassVar, Optional
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.primary_active_transmembrane_transporter import (
     PrimaryActiveTransmembraneTransporter,
 )
@@ -24,8 +23,9 @@ class TranslocaseLinkedToMethylTransfer(PrimaryActiveTransmembraneTransporter):
     - Na+-transporting methyltransferase (methanogenesis pathway)
     """
 
-    GO_ID = "GO:0015399"  # primary active transmembrane transporter activity
-    EC_NUMBER_PREFIX: ClassVar[Optional[str]] = "7.4.-.-"
+    GO_ID: ClassVar[Optional[str]] = "GO:0015452"  # methyl transfer-driven active transmembrane transporter activity
+    # EC 7.4 is a transported-substrate branch, not methyl-transfer coupling.
+    EC_NUMBER_PREFIX: ClassVar[Optional[str]] = None
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is a methyl transfer-coupled translocase.
@@ -49,21 +49,13 @@ class TranslocaseLinkedToMethylTransfer(PrimaryActiveTransmembraneTransporter):
                 explanation="No transported molecules detected",
             )
 
-        # Check for methyl transfer (SAM consumed, SAH produced)
-        left_ids = {p.chebi_id for p in reaction.left_participants if p.chebi_id}
-        right_ids = {p.chebi_id for p in reaction.right_participants if p.chebi_id}
+        # Check for methyl transfer (SAM consumed, SAH produced). Do not infer
+        # methyl transfer from cargo names such as trimethylammonium.
+        has_methyl_transfer = any(_is_sam(p) for p in reaction.left_participants) and any(
+            _is_sah(p) for p in reaction.right_participants
+        )
 
-        has_methyl_transfer = CHEBI_SAM in left_ids and CHEBI_SAH in right_ids
-
-        # Also check labels for methyl transfer indicators
-        all_names = [
-            p.name.lower()
-            for p in reaction.left_participants + reaction.right_participants
-            if p.name
-        ]
-        has_methyl_label = any("methyl" in name for name in all_names)
-
-        if not (has_methyl_transfer or has_methyl_label):
+        if not has_methyl_transfer:
             return ClassificationResult(
                 is_member=False,
                 explanation="No methyl transfer detected - not methyl transfer-coupled translocase",
@@ -74,3 +66,15 @@ class TranslocaseLinkedToMethylTransfer(PrimaryActiveTransmembraneTransporter):
             is_member=True,
             explanation=f"Translocase (methyl transfer-coupled): {', '.join(transport_info)}",
         )
+
+
+def _is_sam(participant: Participant) -> bool:
+    """Return True for S-adenosyl-L-methionine participants."""
+    text = (participant.name or "").casefold()
+    return participant.chebi_id == CHEBI_SAM or "s-adenosyl-l-methionine" in text
+
+
+def _is_sah(participant: Participant) -> bool:
+    """Return True for S-adenosyl-L-homocysteine participants."""
+    text = (participant.name or "").casefold()
+    return participant.chebi_id == CHEBI_SAH or "s-adenosyl-l-homocysteine" in text

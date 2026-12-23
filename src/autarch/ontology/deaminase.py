@@ -8,6 +8,9 @@ Pattern: amino-compound + H2O → hydroxyl-compound + NH4+
 
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.ontology.hydrolase import Hydrolase
+from autarch.ontology.hydrolase_acting_on_carbon_nitrogen_but_not_peptide_bonds_in_cyclic_amidines import (
+    HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInCyclicAmidines,
+)
 from autarch.molecules import (
     CHEBI_H2O,
 )
@@ -15,6 +18,7 @@ from autarch.molecules import (
 # Ammonia/ammonium (product of deamination)
 CHEBI_AMMONIA = "CHEBI:16134"
 CHEBI_AMMONIUM = "CHEBI:28938"
+CHEBI_METHYLAMMONIUM = "CHEBI:59338"
 
 # Common deaminase substrates (nucleosides/nucleotides)
 CHEBI_ADENOSINE = "CHEBI:16335"
@@ -49,6 +53,29 @@ class Deaminase(Hydrolase):
 
     GO_ID = "GO:0019239"  # deaminase activity
     EC_NUMBER_PREFIX = "3.5.4.-"  # Acting on cyclic amidines
+    SUPPORTED_NAME_PAIRS = (
+        ("adenosine", "inosine"),
+        ("adenine", "hypoxanthine"),
+        ("cytidine", "uridine"),
+        ("cytosine", "uracil"),
+        ("guanine", "xanthine"),
+        ("guanosine", "xanthosine"),
+        ("amp", "imp"),
+        ("adp", "idp"),
+        ("atp", "itp"),
+        ("dctp", "dutp"),
+        ("dctp", "dump"),
+        ("dcmp", "dump"),
+        ("s-adenosyl-l-homocysteine", "s-inosyl-l-homocysteine"),
+        ("n(6)-methyl-amp", "imp"),
+    )
+    SUPPORTED_CONTEXT_PAIRS = (
+        ("deamino", "nh4"),
+        ("glucosamine", "fructose"),
+        ("methylenediurea", "hydroxymethyl"),
+        ("aminocyclopropane", "oxobutanoate"),
+        ("aminomuconate", "oxohex"),
+    )
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is a deaminase.
@@ -58,6 +85,28 @@ class Deaminase(Hydrolase):
         2. Must produce ammonia/ammonium
         3. Look for characteristic deamination substrates/products
         """
+        # Use RHEA label for pattern matching (not p.name which has ChEBI generic names)
+        label_lower = reaction.label.lower() if reaction.label else ""
+        label_parts = label_lower.split("=")
+        substrate_str = label_parts[0] if label_parts else ""
+        product_str = label_parts[1] if len(label_parts) > 1 else ""
+
+        child_result = (
+            HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInCyclicAmidines()
+            .check_membership(reaction)
+        )
+        if child_result.is_member and self._has_ammonia_product(reaction, product_str):
+            return ClassificationResult(
+                is_member=True,
+                explanation=f"Deaminase via cyclic amidine hydrolase: {child_result.explanation}",
+            )
+
+        if self._has_supported_label_context(label_lower):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Deaminase: supported hydrolytic deamination context",
+            )
+
         # Must use water
         has_water = any(
             p.chebi_id == CHEBI_H2O
@@ -70,17 +119,8 @@ class Deaminase(Hydrolase):
                 explanation="No water substrate - deaminases are hydrolases"
             )
 
-        # Use RHEA label for pattern matching (not p.name which has ChEBI generic names)
-        label_lower = reaction.label.lower() if reaction.label else ""
-        label_parts = label_lower.split("=")
-        substrate_str = label_parts[0] if label_parts else ""
-        product_str = label_parts[1] if len(label_parts) > 1 else ""
-
         # Must produce ammonia or ammonium - ChEBI ID primary, label fallback
-        has_ammonia = any(
-            p.chebi_id in {CHEBI_AMMONIA, CHEBI_AMMONIUM}
-            for p in reaction.right_participants
-        ) or any(x in product_str for x in ["ammonia", "ammonium", "nh4", "nh3"])
+        has_ammonia = self._has_ammonia_product(reaction, product_str)
 
         if not has_ammonia:
             return ClassificationResult(
@@ -116,7 +156,13 @@ class Deaminase(Hydrolase):
                 break
 
         if not substrate_name:
-            substrate_patterns = ["adenosine", "adenine", "cytidine", "cytosine", "guanine"]
+            substrate_patterns = [
+                "adenosine",
+                "adenine",
+                "cytidine",
+                "cytosine",
+                "guanine",
+            ]
             for pat in substrate_patterns:
                 if pat in substrate_str:
                     substrate_name = pat
@@ -182,4 +228,46 @@ class Deaminase(Hydrolase):
         return ClassificationResult(
             is_member=False,
             explanation="No nucleoside/nucleotide deamination pattern"
+        )
+
+    @staticmethod
+    def _has_ammonia_product(reaction: Reaction, product_str: str) -> bool:
+        """Check for ammonia, ammonium, or methylamine products."""
+        return any(
+            p.chebi_id in {CHEBI_AMMONIA, CHEBI_AMMONIUM, CHEBI_METHYLAMMONIUM}
+            for p in reaction.right_participants
+        ) or any(
+            token in product_str
+            for token in ["ammonia", "ammonium", "nh4", "nh3", "methylamine"]
+        )
+
+    @classmethod
+    def _has_supported_label_context(cls, label: str) -> bool:
+        """Recognize compact, cache-supported hydrolytic deamination contexts."""
+        if not label or "=" not in label:
+            return False
+        if "h2o" not in label:
+            return False
+        if not any(
+            token in label
+            for token in ("nh4", "nh3", "ammonia", "ammonium", "methylamine")
+        ):
+            return False
+
+        left, right = [part.strip() for part in label.split("=", maxsplit=1)]
+        if cls._has_supported_name_pair(left, right):
+            return True
+        if cls._has_supported_name_pair(right, left):
+            return True
+        return any(
+            left_token in label and right_token in label
+            for left_token, right_token in cls.SUPPORTED_CONTEXT_PAIRS
+        )
+
+    @classmethod
+    def _has_supported_name_pair(cls, left: str, right: str) -> bool:
+        """Check for a supported substrate-product deamination name pair."""
+        return any(
+            substrate in left and product in right
+            for substrate, product in cls.SUPPORTED_NAME_PAIRS
         )

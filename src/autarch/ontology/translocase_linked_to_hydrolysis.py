@@ -15,7 +15,12 @@ from autarch.molecules import (
     CHEBI_ADP,
     CHEBI_GTP,
     CHEBI_GDP,
+    CHEBI_H2O,
+    CHEBI_PHOSPHATE,
 )
+
+
+PHOSPHATE_PRODUCT_IDS = {CHEBI_PHOSPHATE, "CHEBI:16838", "CHEBI:18367"}
 
 
 class TranslocaseLinkedToHydrolysis(PrimaryActiveTransmembraneTransporter):
@@ -59,8 +64,20 @@ class TranslocaseLinkedToHydrolysis(PrimaryActiveTransmembraneTransporter):
         left_ids = {p.chebi_id for p in reaction.left_participants if p.chebi_id}
         right_ids = {p.chebi_id for p in reaction.right_participants if p.chebi_id}
 
-        has_atp_hydrolysis = CHEBI_ATP in left_ids and CHEBI_ADP in right_ids
-        has_gtp_hydrolysis = CHEBI_GTP in left_ids and CHEBI_GDP in right_ids
+        has_water = CHEBI_H2O in left_ids
+        has_phosphate = bool(right_ids & PHOSPHATE_PRODUCT_IDS)
+        has_atp_hydrolysis = (
+            CHEBI_ATP in left_ids
+            and CHEBI_ADP in right_ids
+            and has_water
+            and has_phosphate
+        )
+        has_gtp_hydrolysis = (
+            CHEBI_GTP in left_ids
+            and CHEBI_GDP in right_ids
+            and has_water
+            and has_phosphate
+        )
 
         if not (has_atp_hydrolysis or has_gtp_hydrolysis):
             return ClassificationResult(

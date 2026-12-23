@@ -10,6 +10,7 @@ from autarch.ontology.acyltransferase import Acyltransferase
 from autarch.ontology.acyltransferase_transferring_groups_other_than_amino_acyl_groups import (
     AcyltransferaseTransferringGroupsOtherThanAminoAcylGroups,
 )
+from autarch.ontology.alkylthioltransferase import Alkylthioltransferase
 from autarch.ontology.alcohol_dehydrogenase_nad import AlcoholDehydrogenaseNAD
 from autarch.ontology.aldehyde_lyase import AldehydeLyase
 from autarch.ontology.aldose_1_epimerase import Aldose1Epimerase
@@ -39,7 +40,9 @@ from autarch.ontology.acting_on_other_nitrogenous_compounds_as_donors_with_a_cyt
 from autarch.ontology.acting_on_ether_bonds import ActingOnEtherBonds
 from autarch.ontology.acting_on_halogen_in_donors import ActingOnHalogenInDonors
 from autarch.ontology.acting_on_nadh_or_nadph import ActingOnNADHOrNADPH
-from autarch.ontology.acting_on_superoxide_as_acceptor import ActingOnSuperoxideAsAcceptor
+from autarch.ontology.acting_on_superoxide_as_acceptor import (
+    ActingOnSuperoxideAsAcceptor,
+)
 from autarch.ontology.acting_on_the_ch_nh_group_of_donors_with_other_acceptors import (
     ActingOnTheCHNHGroupOfDonorsWithOtherAcceptors as ActingOnTheCHNHGroupOfDonorsWithOtherAcceptors,
 )
@@ -54,7 +57,9 @@ from autarch.ontology.abc_type_carbohydrate_transporter import (
 from autarch.ontology.abc_type_polar_amino_acid_transporter import (
     ABCTypePolarAminoAcidTransporter,
 )
-from autarch.ontology.aromatic_amino_acid_transaminase import AromaticAminoAcidTransaminase
+from autarch.ontology.aromatic_amino_acid_transaminase import (
+    AromaticAminoAcidTransaminase,
+)
 from autarch.ontology.atp_hydrolysis import ATPHydrolysis
 from autarch.ontology.rs1_benzyl_1234_tetrahydroisoquinoline_n_methyltransferase import (
     RS1Benzyl1234TetrahydroisoquinolineNMethyltransferase,
@@ -100,7 +105,9 @@ from autarch.ontology.demethylmenaquinone_methyltransferase import (
     DemethylmenaquinoneMethyltransferase,
 )
 from autarch.ontology.delta24_sterol_reductase import Delta24SterolReductase
-from autarch.ontology.dihydrolipoyl_dehydrogenase_nadh import DihydrolipoylDehydrogenaseNADH
+from autarch.ontology.dihydrolipoyl_dehydrogenase_nadh import (
+    DihydrolipoylDehydrogenaseNADH,
+)
 from autarch.ontology.dihydrocarveol_dehydrogenase import DihydrocarveolDehydrogenase
 from autarch.ontology.diphosphoric_monoester_hydrolase import (
     DiphosphoricMonoesterHydrolase,
@@ -209,7 +216,9 @@ from autarch.ontology.intramolecular_phosphotransferase import (
 )
 from autarch.ontology.isomerase import Isomerase
 from autarch.ontology.kinase import Kinase
-from autarch.ontology.l_glutamate_gamma_semialdehyde_dehydrogenase import LGlutamateGammaSemialdehydeDehydrogenase
+from autarch.ontology.l_glutamate_gamma_semialdehyde_dehydrogenase import (
+    LGlutamateGammaSemialdehydeDehydrogenase,
+)
 from autarch.ontology.l_histidine_n_alpha_methyltransferase import (
     LHistidineNAlphaMethyltransferase,
 )
@@ -258,8 +267,12 @@ from autarch.ontology.monooxygenase import Monooxygenase
 from autarch.ontology.monocyclic_monoterpene_ketone_monooxygenase import (
     MonocyclicMonoterpeneKetoneMonooxygenase,
 )
-from autarch.ontology.monoterpene_epsilon_lactone_hydrolase import MonoterpeneEpsilonLactoneHydrolase
-from autarch.ontology.nadh_or_nadph_dehydrogenase_quinone import NADHOrNADPHDehydrogenaseQuinone
+from autarch.ontology.monoterpene_epsilon_lactone_hydrolase import (
+    MonoterpeneEpsilonLactoneHydrolase,
+)
+from autarch.ontology.nadh_or_nadph_dehydrogenase_quinone import (
+    NADHOrNADPHDehydrogenaseQuinone,
+)
 from autarch.ontology.n1_acetylpolyamine_oxidase import N1AcetylpolyamineOxidase
 from autarch.ontology.nitrogen_oxygen_lyases import NitrogenOxygenLyases
 from autarch.ontology.nitroarene_dioxygenase import NitroareneDioxygenase
@@ -455,6 +468,7 @@ from autarch.ontology.precorrin_3b_c17_methyltransferase import (
 from autarch.ontology.prephenate_dehydratase import PrephenateDehydratase
 from autarch.ontology.phosphatase import Phosphatase
 from autarch.ontology.phosphoric_diester_hydrolase import PhosphoricDiesterHydrolase
+from autarch.ontology.phosphoric_triester_hydrolase import PhosphoricTriesterHydrolase
 from autarch.ontology.phosphotransferase_alcohol_group_as_acceptor import (
     PhosphotransferaseAlcoholGroupAsAcceptor,
 )
@@ -475,6 +489,47 @@ from autarch.ontology.polysialic_acid_o_acetyltransferase import (
 )
 from autarch.ontology.polyamine_oxidase import PolyamineOxidase
 from autarch.ontology.prenyltransferase import Prenyltransferase
+from autarch.ontology.protein_deamidase_activity import ProteinDeamidaseActivity
+from autarch.ontology.protein_lipoyl_acyltransferase_activity import (
+    ProteinLipoylAcyltransferaseActivity,
+)
+from autarch.ontology.protein_prenyltransferase_activity import (
+    ProteinPrenyltransferaseActivity,
+)
+from autarch.ontology.protein_specific_residual_activities import (
+    AcylCarrierProteinPhosphodiesteraseActivity,
+    CitrateLyaseACPAcetyltransferaseActivity,
+    DeoxyhypusineMonooxygenaseActivity,
+    GlutaminylPeptideCyclotransferaseActivity,
+    Glucose1PhosphoDMannosylglycoproteinPhosphodiesteraseActivity,
+    HolocytochromeCSynthaseActivity,
+    LipoylOctanoylTransferaseActivity,
+    LipoateProteinLigaseActivity,
+    NADDependentProteinLysineDeacylaseActivity,
+    PeptideGlutaryltransferaseActivity,
+    PeptideMethionineROxideReductaseActivity,
+    PeptideMethionineSOxideReductaseActivity,
+    PeptidylamidoglycolateLyaseActivity,
+    ProlipoproteinDiacylglycerylTransferaseActivity,
+    ProteinArginineADPRibosyltransferaseActivity,
+    ProteinCysteinePalmitoyltransferaseActivity,
+    ProteinDisulfideReductaseGlutathioneActivity,
+    ProteinDisulfideReductaseNADOrNADPActivity,
+    ProteinGlutamineGammaGlutamyltransferaseActivity,
+    ProteinGlutamateMethylesteraseActivity,
+    ProteinGlucosylgalactosylhydroxylysineGlucosidaseActivity,
+    ProteinLysine6OxidaseActivity,
+    ProteinMethylesteraseActivity,
+    ProteinPalmitoylThioesteraseActivity,
+    SulfiredoxinActivity,
+    TubulinTyrosineLigaseActivity,
+)
+from autarch.ontology.protein_tyrosine_sulfotransferase_activity import (
+    ProteinTyrosineSulfotransferaseActivity,
+)
+from autarch.ontology.protein_uridylyltransferase_activity import (
+    ProteinUridylyltransferaseActivity,
+)
 from autarch.ontology.primary_active_transmembrane_transporter import (
     PrimaryActiveTransmembraneTransporter,
 )
@@ -524,7 +579,9 @@ from autarch.ontology.gibberellin_a9_o_methyltransferase import (
     GibberellinA9OMethyltransferase,
 )
 from autarch.ontology.quinoline_2_oxidoreductase import Quinoline2Oxidoreductase
-from autarch.ontology.quinate_shikimate_dehydrogenase_nad_p import QuinateShikimateDehydrogenaseNADP
+from autarch.ontology.quinate_shikimate_dehydrogenase_nad_p import (
+    QuinateShikimateDehydrogenaseNADP,
+)
 from autarch.ontology.r_amidase import RAmidase
 from autarch.ontology.racemase_and_epimerase import RacemaseAndEpimerase
 from autarch.ontology.racemase_and_epimerase_acting_on_amino_acids_and_derivatives import (
@@ -597,7 +654,9 @@ from autarch.ontology.transferring_one_carbon_groups import (
 from autarch.ontology.transferring_sulfur_containing_groups import (
     TransferringSulfurContainingGroups,
 )
-from autarch.ontology.trna_cytidine_5_methyltransferase import TRNACytidine5Methyltransferase
+from autarch.ontology.trna_cytidine_5_methyltransferase import (
+    TRNACytidine5Methyltransferase,
+)
 from autarch.ontology.trimethylsulfonium_tetrahydrofolate_n_methyltransferase import (
     TrimethylsulfoniumTetrahydrofolateNMethyltransferase,
 )
@@ -627,23 +686,46 @@ from autarch.ontology.tyramine_n_methyltransferase import TyramineNMethyltransfe
 from autarch.ontology.two_oxoglutarate_dependent_dioxygenase import (
     TwoOxoglutarateDependentDioxygenase,
 )
+from autarch.ontology.protein_two_oxoglutarate_dependent_dioxygenase_activity import (
+    ProteinTwoOxoglutarateDependentDioxygenaseActivity,
+)
 from autarch.ontology.ubiquitin_protein_ligase import UbiquitinProteinLigase
 from autarch.ontology.vitamin_d3_24_hydroxylase import VitaminD324Hydroxylase
-from autarch.ontology.acting_on_the_aldehyde_or_oxo_group_of_donors_with_nad_or_nadp_as_acceptor import ActingOnTheAldehydeOrOxoGroupOfDonorsWithNADOrNADPAsAcceptor
+from autarch.ontology.acting_on_the_aldehyde_or_oxo_group_of_donors_with_nad_or_nadp_as_acceptor import (
+    ActingOnTheAldehydeOrOxoGroupOfDonorsWithNADOrNADPAsAcceptor,
+)
 from autarch.ontology.transferring_other_groups import TransferringOtherGroups
-from autarch.ontology.protein_serine_threonine_kinases import ProteinSerineThreonineKinases
-from autarch.ontology.acting_on_the_ch_ch_group_of_donors_with_other_acceptors import ActingOnTheCHCHGroupOfDonorsWithOtherAcceptors
+from autarch.ontology.protein_serine_threonine_kinases import (
+    ProteinSerineThreonineKinases,
+)
+from autarch.ontology.acting_on_the_ch_ch_group_of_donors_with_other_acceptors import (
+    ActingOnTheCHCHGroupOfDonorsWithOtherAcceptors,
+)
 from autarch.ontology.carbon_sulfur_lyases import CarbonSulfurLyases
-from autarch.ontology.acting_on_the_ch_oh_group_of_donors_with_other_acceptors import ActingOnTheCHOHGroupOfDonorsWithOtherAcceptors
-from autarch.ontology.acting_on_paired_donors_with_incorporation_or_reduction_of_molecular_oxygen_miscellaneous import ActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenMiscellaneous
+from autarch.ontology.acting_on_the_ch_oh_group_of_donors_with_other_acceptors import (
+    ActingOnTheCHOHGroupOfDonorsWithOtherAcceptors,
+)
+from autarch.ontology.acting_on_paired_donors_with_incorporation_or_reduction_of_molecular_oxygen_miscellaneous import (
+    ActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenMiscellaneous,
+)
 from autarch.ontology.intramolecular_lyases import IntramolecularLyases
 from autarch.ontology.transposing_c_c_bonds import TransposingCCBonds
 from autarch.ontology.other_carbon_carbon_lyases import OtherCarbonCarbonLyases
-from autarch.ontology.transketolases_and_transaldolases import TransketolasesAndTransaldolases
-from autarch.ontology.translocation_of_other_compounds_linked_to_the_hydrolysis_of_a_nucleoside_triphosphate import TranslocationOfOtherCompoundsLinkedToTheHydrolysisOfANucleosideTriphosphate
-from autarch.ontology.phosphotransferases_phosphomutases import PhosphotransferasesPhosphomutases
-from autarch.ontology.acting_on_carbon_nitrogen_bonds_other_than_peptide_bonds_in_other_compounds import ActingOnCarbonNitrogenBondsOtherThanPeptideBondsInOtherCompounds
-from autarch.ontology.other_intramolecular_oxidoreductases import OtherIntramolecularOxidoreductases
+from autarch.ontology.transketolases_and_transaldolases import (
+    TransketolasesAndTransaldolases,
+)
+from autarch.ontology.translocation_of_other_compounds_linked_to_the_hydrolysis_of_a_nucleoside_triphosphate import (
+    TranslocationOfOtherCompoundsLinkedToTheHydrolysisOfANucleosideTriphosphate,
+)
+from autarch.ontology.phosphotransferases_phosphomutases import (
+    PhosphotransferasesPhosphomutases,
+)
+from autarch.ontology.acting_on_carbon_nitrogen_bonds_other_than_peptide_bonds_in_other_compounds import (
+    ActingOnCarbonNitrogenBondsOtherThanPeptideBondsInOtherCompounds,
+)
+from autarch.ontology.other_intramolecular_oxidoreductases import (
+    OtherIntramolecularOxidoreductases,
+)
 from autarch.ontology.oxidizing_metal_ions_with_nad_or_nadp_as_acceptor import (
     OxidizingMetalIonsWithNADOrNADPAsAcceptor as OxidizingMetalIonsWithNADOrNADPAsAcceptor,
 )
@@ -651,13 +733,19 @@ from autarch.ontology.phosphorus_oxygen_lyases import (
     PhosphorusOxygenLyases as PhosphorusOxygenLyases,
 )
 from autarch.ontology.cis_trans_isomerases import CisTransIsomerases
-from autarch.ontology.reaction_x_h_y_h_x_y_with_oxygen_as_acceptor import ReactionXHYHXYWithOxygenAsAcceptor
+from autarch.ontology.reaction_x_h_y_h_x_y_with_oxygen_as_acceptor import (
+    ReactionXHYHXYWithOxygenAsAcceptor,
+)
 from autarch.ontology.transferring_amino_groups import TransferringAminoGroups
 from autarch.ontology.transferring_hydroxy_groups import (
     TransferringHydroxyGroups as TransferringHydroxyGroups,
 )
-from autarch.ontology.acting_on_ch_or_ch2_groups_with_nad_or_nadp_as_acceptor import ActingOnCHOrCH2GroupsWithNADOrNADPAsAcceptor
-from autarch.ontology.acting_on_paired_donors_with_incorporation_or_reduction_of_molecular_oxygen_with_2_oxoglutarate_as_one_donor_and_the_other_dehydrogenated import ActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenWith2OxoglutarateAsOneDonorAndTheOtherDehydrogenated
+from autarch.ontology.acting_on_ch_or_ch2_groups_with_nad_or_nadp_as_acceptor import (
+    ActingOnCHOrCH2GroupsWithNADOrNADPAsAcceptor,
+)
+from autarch.ontology.acting_on_paired_donors_with_incorporation_or_reduction_of_molecular_oxygen_with_2_oxoglutarate_as_one_donor_and_the_other_dehydrogenated import (
+    ActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenWith2OxoglutarateAsOneDonorAndTheOtherDehydrogenated,
+)
 from autarch.ontology.acetyltransferase import Acetyltransferase
 from autarch.ontology.adenylyltransferase import Adenylyltransferase
 from autarch.ontology.carbon_nitrogen_lyase import CarbonNitrogenLyase
@@ -690,7 +778,19 @@ from autarch.ontology.disulfide_oxidoreductase_activity import (
     DisulfideOxidoreductaseActivity,
 )
 from autarch.ontology.acyl_coa_desaturase_activity import AcylCoADesaturaseActivity
+from autarch.ontology.acyl_coa_mutase_activity import AcylCoAMutaseActivity
+from autarch.ontology.carboxyaminoimidazole_ribonucleotide_mutase_activity import (
+    CarboxyaminoimidazoleRibonucleotideMutaseActivity,
+)
+from autarch.ontology.chorismate_mutase_activity import ChorismateMutaseActivity
+from autarch.ontology.cobalt_precorrin_8_methylmutase_activity import (
+    CobaltPrecorrin8MethylmutaseActivity,
+)
+from autarch.ontology.d_ribose_pyranase_activity import DRibosePyranaseActivity
 from autarch.ontology.fatty_acid_ligase_activity import FattyAcidLigaseActivity
+from autarch.ontology.four_carboxymethyl_four_methylbutenolide_mutase_activity import (
+    FourCarboxymethylFourMethylbutenolideMutaseActivity,
+)
 from autarch.ontology.glucosidase_activity import GlucosidaseActivity
 from autarch.ontology.glycerophospholipase_activity import GlycerophospholipaseActivity
 from autarch.ontology.inositol_phosphate_kinase_activity import (
@@ -699,11 +799,21 @@ from autarch.ontology.inositol_phosphate_kinase_activity import (
 from autarch.ontology.inositol_phosphate_phosphatase_activity import (
     InositolPhosphatePhosphataseActivity,
 )
+from autarch.ontology.hydroxyaminobenzene_mutase_activity import (
+    HydroxyaminobenzeneMutaseActivity,
+)
+from autarch.ontology.isomaltulose_synthase_activity import IsomaltuloseSynthaseActivity
+from autarch.ontology.isochorismate_synthase_activity import (
+    IsochorismateSynthaseActivity,
+)
 from autarch.ontology.lipid_kinase_activity import LipidKinaseActivity
 from autarch.ontology.phosphatidylinositol_phosphate_phosphatase_activity import (
     PhosphatidylinositolPhosphatePhosphataseActivity,
 )
 from autarch.ontology.phospholipase_activity import PhospholipaseActivity
+from autarch.ontology.sphingomyelin_phosphodiesterase_activity import (
+    SphingomyelinPhosphodiesteraseActivity,
+)
 from autarch.ontology.prenyl_diphosphate_synthase_activity import (
     PrenylDiphosphateSynthaseActivity,
 )
@@ -733,41 +843,77 @@ from autarch.ontology.sesquiterpene_synthase_activity import (
     SesquiterpeneSynthaseActivity,
 )
 
-from autarch.ontology.catalytic_activity_acting_on_a_protein import CatalyticActivityActingOnAProtein
-from autarch.ontology.s_adenosylmethionine_dependent_methyltransferase import SAdenosylmethionineDependentMethyltransferase
-from autarch.ontology.catalytic_activity_acting_on_a_nucleic_acid import CatalyticActivityActingOnANucleicAcid
-from autarch.ontology.catalytic_activity_acting_on_rna import CatalyticActivityActingOnRNA
+from autarch.ontology.catalytic_activity_acting_on_a_protein import (
+    CatalyticActivityActingOnAProtein,
+)
+from autarch.ontology.s_adenosylmethionine_dependent_methyltransferase import (
+    SAdenosylmethionineDependentMethyltransferase,
+)
+from autarch.ontology.catalytic_activity_acting_on_a_nucleic_acid import (
+    CatalyticActivityActingOnANucleicAcid,
+)
+from autarch.ontology.catalytic_activity_acting_on_rna import (
+    CatalyticActivityActingOnRNA,
+)
 from autarch.ontology.transporter_activity import TransporterActivity
-from autarch.ontology.transmembrane_transporter_activity import TransmembraneTransporterActivity
-from autarch.ontology.active_transmembrane_transporter_activity import ActiveTransmembraneTransporterActivity
-from autarch.ontology.catalytic_activity_acting_on_a_trna import CatalyticActivityActingOnATRNA
+from autarch.ontology.transmembrane_transporter_activity import (
+    TransmembraneTransporterActivity,
+)
+from autarch.ontology.active_transmembrane_transporter_activity import (
+    ActiveTransmembraneTransporterActivity,
+)
+from autarch.ontology.catalytic_activity_acting_on_a_trna import (
+    CatalyticActivityActingOnATRNA,
+)
 from autarch.ontology.atp_dependent_activity import ATPDependentActivity
-from autarch.ontology.monoatomic_ion_transmembrane_transporter_activity import MonoatomicIonTransmembraneTransporterActivity
-from autarch.ontology.monoatomic_cation_transmembrane_transporter_activity import MonoatomicCationTransmembraneTransporterActivity
+from autarch.ontology.monoatomic_ion_transmembrane_transporter_activity import (
+    MonoatomicIonTransmembraneTransporterActivity,
+)
+from autarch.ontology.monoatomic_cation_transmembrane_transporter_activity import (
+    MonoatomicCationTransmembraneTransporterActivity,
+)
 from autarch.ontology.deacylase_activity import DeacylaseActivity
 from autarch.ontology.abc_type_transporter_activity import ABCTypeTransporterActivity
-from autarch.ontology.proton_transmembrane_transporter_activity import ProtonTransmembraneTransporterActivity
+from autarch.ontology.proton_transmembrane_transporter_activity import (
+    ProtonTransmembraneTransporterActivity,
+)
 from autarch.ontology.trna_methyltransferase import TRNAMethyltransferase
-from autarch.ontology.alcohol_dehydrogenase_nad_or_nadp import AlcoholDehydrogenaseNADOrNADP
+from autarch.ontology.alcohol_dehydrogenase_nad_or_nadp import (
+    AlcoholDehydrogenaseNADOrNADP,
+)
 from autarch.ontology.antioxidant_activity import AntioxidantActivity
-from autarch.ontology.ligase_activity_forming_carbon_oxygen_bonds import LigaseActivityFormingCarbonOxygenBonds
-from autarch.ontology.active_monoatomic_ion_transmembrane_transporter_activity import ActiveMonoatomicIonTransmembraneTransporterActivity
-from autarch.ontology.carbohydrate_transmembrane_transporter_activity import CarbohydrateTransmembraneTransporterActivity
+from autarch.ontology.ligase_activity_forming_carbon_oxygen_bonds import (
+    LigaseActivityFormingCarbonOxygenBonds,
+)
+from autarch.ontology.active_monoatomic_ion_transmembrane_transporter_activity import (
+    ActiveMonoatomicIonTransmembraneTransporterActivity,
+)
+from autarch.ontology.carbohydrate_transmembrane_transporter_activity import (
+    CarbohydrateTransmembraneTransporterActivity,
+)
 from autarch.ontology.s_methyltransferase import SMethyltransferase
 from autarch.ontology.rrna_methyltransferase import RRNAMethyltransferase
-from autarch.ontology.catalytic_activity_acting_on_a_rrna import CatalyticActivityActingOnARRNA
+from autarch.ontology.catalytic_activity_acting_on_a_rrna import (
+    CatalyticActivityActingOnARRNA,
+)
 from autarch.ontology.rna_dihydrouridine_synthase import RNADihydrouridineSynthase
 from autarch.ontology.trna_dihydrouridine_synthase import TRNADihydrouridineSynthase
-from autarch.ontology.nucleoside_triphosphate_diphosphatase_activity import NucleosideTriphosphateDiphosphataseActivity
+from autarch.ontology.nucleoside_triphosphate_diphosphatase_activity import (
+    NucleosideTriphosphateDiphosphataseActivity,
+)
 from autarch.ontology.n_acyltransferase import NAcyltransferase
 from autarch.ontology.n_acetyltransferase import NAcetyltransferase
 from autarch.ontology.o_acyltransferase import OAcyltransferase
 from autarch.ontology.o_acetyltransferase import OAcetyltransferase
 from autarch.ontology.carbohydrate_kinase_activity import CarbohydrateKinaseActivity
-from autarch.ontology.aldehyde_dehydrogenase_nad_or_nadp import AldehydeDehydrogenaseNADOrNADP
+from autarch.ontology.aldehyde_dehydrogenase_nad_or_nadp import (
+    AldehydeDehydrogenaseNADOrNADP,
+)
 from autarch.ontology.lipase import Lipase
 from autarch.ontology.amino_acid_racemase import AminoAcidRacemase
-from autarch.ontology.amino_acid_transmembrane_transporter_activity import AminoAcidTransmembraneTransporterActivity
+from autarch.ontology.amino_acid_transmembrane_transporter_activity import (
+    AminoAcidTransmembraneTransporterActivity,
+)
 from autarch.ontology.aldehyde_dehydrogenase_nad import AldehydeDehydrogenaseNAD
 from autarch.ontology.alcohol_dehydrogenase_nad_p import AlcoholDehydrogenaseNADP
 from autarch.ontology.acyl_coa_hydrolase import AcylCoAHydrolase
@@ -853,6 +999,9 @@ from autarch.ontology.s_acyltransferase_activity import SAcyltransferaseActivity
 from autarch.ontology.oxidosqualene_cyclase_activity import (
     OxidosqualeneCyclaseActivity,
 )
+from autarch.ontology.squalene_hopene_cyclase_activity import (
+    SqualeneHopeneCyclaseActivity,
+)
 from autarch.ontology.trna_guanine_methyltransferase_activity import (
     TRNAGuanineMethyltransferaseActivity,
 )
@@ -864,6 +1013,22 @@ from autarch.ontology.carbohydrate_phosphatase_activity import (
 from autarch.ontology.hydroxycinnamoyltransferase_activity import (
     HydroxycinnamoyltransferaseActivity,
 )
+from autarch.ontology.maltose_alpha_d_glucosyltransferase_activity import (
+    MaltoseAlphaDGlucosyltransferaseActivity,
+)
+from autarch.ontology.methylaspartate_mutase_activity import (
+    MethylaspartateMutaseActivity,
+)
+from autarch.ontology.lysolecithin_acylmutase_activity import (
+    LysolecithinAcylmutaseActivity,
+)
+from autarch.ontology.octadecadienoate_8_hydroperoxide_isomerase_activity import (
+    Octadecadienoate8HydroperoxideIsomeraseActivity,
+)
+from autarch.ontology.precorrin_8x_methylmutase_activity import (
+    Precorrin8XMethylmutaseActivity,
+)
+from autarch.ontology.transferring_acyl_groups import TransferringAcylGroups
 from autarch.ontology.udp_xylosyltransferase_activity import (
     UDPXylosyltransferaseActivity,
 )
@@ -952,11 +1117,32 @@ from autarch.ontology.l_aspartate_dehydrogenase_nad_or_nadp_activity import (
 from autarch.ontology.three_hydroxyphenylacetate_6_hydroxylase_activity import (
     ThreeHydroxyphenylacetate6HydroxylaseActivity,
 )
+from autarch.ontology.three_hydroxyaminophenol_mutase_activity import (
+    ThreeHydroxyaminophenolMutaseActivity,
+)
+from autarch.ontology.two_acetolactate_mutase_activity import (
+    TwoAcetolactateMutaseActivity,
+)
+from autarch.ontology.two_methyleneglutarate_mutase_activity import (
+    TwoMethyleneglutarateMutaseActivity,
+)
+from autarch.ontology.udp_arabinopyranose_mutase_activity import (
+    UDPArabinopyranoseMutaseActivity,
+)
+from autarch.ontology.udp_galactopyranose_mutase_activity import (
+    UDPGalactopyranoseMutaseActivity,
+)
 from autarch.ontology.coniferyl_aldehyde_dehydrogenase_nad_or_nadp_activity import (
     ConiferylAldehydeDehydrogenaseNADOrNADPActivity,
 )
 from autarch.ontology.protein_histidine_phosphatase_activity import (
     ProteinHistidinePhosphataseActivity,
+)
+from autarch.ontology.arginyl_trna_protein_transferase_activity import (
+    ArginylTRNAProteinTransferaseActivity,
+)
+from autarch.ontology.adp_ribosylarginine_hydrolase_activity import (
+    ADPRibosylarginineHydrolaseActivity,
 )
 from autarch.ontology.leucyl_trna_protein_transferase_activity import (
     LeucylTRNAProteinTransferaseActivity,
@@ -1026,6 +1212,7 @@ __all__ = [
     "Acyltransferase",
     "AcyltransferaseTransferringGroupsOtherThanAminoAcylGroups",
     "AldehydeKetoneTransferase",
+    "Alkylthioltransferase",
     "AlcoholDehydrogenaseNAD",
     "AldehydeLyase",
     "Aldose1Epimerase",
@@ -1048,6 +1235,12 @@ __all__ = [
     "ATPIndependentChelatases",
     "ATPHydrolysis",
     "AcylCoADesaturaseActivity",
+    "AcylCoAMutaseActivity",
+    "CarboxyaminoimidazoleRibonucleotideMutaseActivity",
+    "ChorismateMutaseActivity",
+    "CobaltPrecorrin8MethylmutaseActivity",
+    "DRibosePyranaseActivity",
+    "FourCarboxymethylFourMethylbutenolideMutaseActivity",
     "RS1Benzyl1234TetrahydroisoquinolineNMethyltransferase",
     "BiotinBiotinCarboxylCarrierProteinLigase",
     "CaffeineSynthase",
@@ -1248,6 +1441,7 @@ __all__ = [
     "Phosphatase",
     "PhosphatidylinositolPhosphatePhosphataseActivity",
     "PhosphoricDiesterHydrolase",
+    "PhosphoricTriesterHydrolase",
     "PhospholipaseActivity",
     "PhosphotransferaseAlcoholGroupAsAcceptor",
     "PhosphotransferaseCarboxylGroupAsAcceptor",
@@ -1328,6 +1522,7 @@ __all__ = [
     "UridineCytidineKinase",
     "TyramineNMethyltransferase",
     "TwoOxoglutarateDependentDioxygenase",
+    "ProteinTwoOxoglutarateDependentDioxygenaseActivity",
     "UbiquitinProteinLigase",
     "VitaminD324Hydroxylase",
     "ActingOnTheAldehydeOrOxoGroupOfDonorsWithNADOrNADPAsAcceptor",
@@ -1387,6 +1582,7 @@ __all__ = [
     "ActiveMonoatomicIonTransmembraneTransporterActivity",
     "CarbohydrateTransmembraneTransporterActivity",
     "SMethyltransferase",
+    "SphingomyelinPhosphodiesteraseActivity",
     "RRNAMethyltransferase",
     "CatalyticActivityActingOnARRNA",
     "RNADihydrouridineSynthase",
@@ -1404,6 +1600,9 @@ __all__ = [
     "AldehydeDehydrogenaseNAD",
     "AlcoholDehydrogenaseNADP",
     "AcylCoAHydrolase",
+    "HydroxyaminobenzeneMutaseActivity",
+    "IsomaltuloseSynthaseActivity",
+    "IsochorismateSynthaseActivity",
     "Cytidylyltransferase",
     "Guanylyltransferase",
     "Uridylyltransferase",
@@ -1440,11 +1639,18 @@ __all__ = [
     "PseudouridineSynthaseActivity",
     "SAcyltransferaseActivity",
     "OxidosqualeneCyclaseActivity",
+    "SqualeneHopeneCyclaseActivity",
     "TRNAGuanineMethyltransferaseActivity",
     "CAcyltransferaseActivity",
     "SugarPhosphataseActivity",
     "CarbohydratePhosphataseActivity",
     "HydroxycinnamoyltransferaseActivity",
+    "LysolecithinAcylmutaseActivity",
+    "MaltoseAlphaDGlucosyltransferaseActivity",
+    "MethylaspartateMutaseActivity",
+    "Octadecadienoate8HydroperoxideIsomeraseActivity",
+    "Precorrin8XMethylmutaseActivity",
+    "TransferringAcylGroups",
     "UDPXylosyltransferaseActivity",
     "XylosyltransferaseActivity",
     "LimoneneMonooxygenaseActivity",
@@ -1475,8 +1681,15 @@ __all__ = [
     "NADHOrNADPHOxidaseH2O2FormingActivity",
     "LAspartateDehydrogenaseNADOrNADPActivity",
     "ThreeHydroxyphenylacetate6HydroxylaseActivity",
+    "ThreeHydroxyaminophenolMutaseActivity",
+    "TwoAcetolactateMutaseActivity",
+    "TwoMethyleneglutarateMutaseActivity",
+    "UDPArabinopyranoseMutaseActivity",
+    "UDPGalactopyranoseMutaseActivity",
     "ConiferylAldehydeDehydrogenaseNADOrNADPActivity",
     "ProteinHistidinePhosphataseActivity",
+    "ArginylTRNAProteinTransferaseActivity",
+    "ADPRibosylarginineHydrolaseActivity",
     "LeucylTRNAProteinTransferaseActivity",
     "NitroquinolineNOxideReductaseNADHOrNADPHActivity",
     "MannosylOligosaccharide12AlphaMannosidaseActivity",
@@ -1487,6 +1700,37 @@ __all__ = [
     "AcetylajmalineEsteraseActivity",
     "FifteenOxoprostaglandin13ReductaseNADOrNADPActivity",
     "ProteinOAcetylglucosaminyltransferaseActivity",
+    "ProteinDeamidaseActivity",
+    "ProteinLipoylAcyltransferaseActivity",
+    "ProteinPrenyltransferaseActivity",
+    "DeoxyhypusineMonooxygenaseActivity",
+    "PeptideMethionineSOxideReductaseActivity",
+    "PeptideMethionineROxideReductaseActivity",
+    "ProteinDisulfideReductaseNADOrNADPActivity",
+    "ProteinDisulfideReductaseGlutathioneActivity",
+    "SulfiredoxinActivity",
+    "PeptidylamidoglycolateLyaseActivity",
+    "ProteinArginineADPRibosyltransferaseActivity",
+    "HolocytochromeCSynthaseActivity",
+    "ProteinGlucosylgalactosylhydroxylysineGlucosidaseActivity",
+    "TubulinTyrosineLigaseActivity",
+    "ProteinLysine6OxidaseActivity",
+    "LipoylOctanoylTransferaseActivity",
+    "LipoateProteinLigaseActivity",
+    "AcylCarrierProteinPhosphodiesteraseActivity",
+    "CitrateLyaseACPAcetyltransferaseActivity",
+    "PeptideGlutaryltransferaseActivity",
+    "ProteinPalmitoylThioesteraseActivity",
+    "ProteinCysteinePalmitoyltransferaseActivity",
+    "ProteinGlutamateMethylesteraseActivity",
+    "NADDependentProteinLysineDeacylaseActivity",
+    "ProteinMethylesteraseActivity",
+    "ProteinGlutamineGammaGlutamyltransferaseActivity",
+    "GlutaminylPeptideCyclotransferaseActivity",
+    "ProlipoproteinDiacylglycerylTransferaseActivity",
+    "Glucose1PhosphoDMannosylglycoproteinPhosphodiesteraseActivity",
+    "ProteinTyrosineSulfotransferaseActivity",
+    "ProteinUridylyltransferaseActivity",
     "Glc2Man9GlcNAc2OligosaccharideGlucosidaseActivity",
     "SteroidHydroxylaseActivity",
     "SteroidDehydrogenaseActivity",

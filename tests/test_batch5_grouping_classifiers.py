@@ -8,6 +8,7 @@ from typing_extensions import TypedDict
 from autarch.datamodel import Participant, PolymerType, Reaction
 from autarch.molecules import (
     CHEBI_ADP,
+    CHEBI_AMP,
     CHEBI_ATP,
     CHEBI_CMP,
     CHEBI_DIPHOSPHATE,
@@ -47,9 +48,7 @@ GTP_SMILES = (
     "NC1=NC2=C(N=CN2[C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])OP(=O)([O-])[O-])[C@@H](O)[C@H]2O)"
     "C(=O)N1"
 )
-GDP_SMILES = (
-    "NC1=NC2=C(N=CN2[C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])[O-])[C@@H](O)[C@H]2O)C(=O)N1"
-)
+GDP_SMILES = "NC1=NC2=C(N=CN2[C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])[O-])[C@@H](O)[C@H]2O)C(=O)N1"
 NADH_SMILES = (
     "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])OC[C@H]3O[C@@H](N4C=NC5=C4N=CN=C5N)"
     "[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1"
@@ -69,6 +68,7 @@ NADP_PLUS_SMILES = (
 DIPHOSPHATE_SMILES = "O=P([O-])([O-])OP(=O)([O-])O"
 PHOSPHATE_SMILES = "O=P([O-])([O-])[O-]"
 CMP_SMILES = "NC1=NC(=O)N([C@@H]2O[C@H](COP(=O)([O-])[O-])[C@@H](O)[C@H]2O)C=C1"
+CHEBI_BICARBONATE = "CHEBI:17544"
 
 
 class ParticipantInput(TypedDict, total=False):
@@ -111,7 +111,10 @@ def test_ec_165_positive_quinone_reduction() -> None:
     result = cls.check_membership_impl(reaction)
 
     assert result.is_member is True
-    assert "quinone" in result.explanation.lower() or "similar acceptor" in result.explanation.lower()
+    assert (
+        "quinone" in result.explanation.lower()
+        or "similar acceptor" in result.explanation.lower()
+    )
 
 
 def test_ec_165_positive_similar_acceptor_reduction() -> None:
@@ -141,6 +144,50 @@ def test_ec_165_positive_similar_acceptor_reduction() -> None:
     assert result.is_member is True
 
 
+def test_ec_165_accepts_generic_quinone_semiquinone_cache_shape() -> None:
+    cls = OxidoreductaseActingOnNADHOrNADPHQuinoneOrSimilarCompoundAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:132124",
+                "smiles": "[1*]C1=C([2*])C(=O)C([3*])=C([4*])C1=O",
+                "name": "a quinone",
+                "count": 2,
+            },
+            {"chebi_id": CHEBI_NADPH, "smiles": NADPH_SMILES, "name": "NADPH"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "2 a quinone"},
+        ],
+        right=[
+            {
+                "chebi_id": "CHEBI:134225",
+                "smiles": "[1*]C1=C([O])C([4*])=C([3*])C(O)=C1[2*]",
+                "name": "a 1,4-benzosemiquinone",
+                "count": 2,
+            },
+            {
+                "chebi_id": CHEBI_NADP_PLUS,
+                "smiles": NADP_PLUS_SMILES,
+                "name": "NADP(+)",
+            },
+            {
+                "chebi_id": CHEBI_NADP_PLUS,
+                "smiles": NADP_PLUS_SMILES,
+                "name": "2 a 1,4-benzosemiquinone",
+            },
+            {
+                "chebi_id": CHEBI_NADP_PLUS,
+                "smiles": NADP_PLUS_SMILES,
+                "name": "NADP(+)",
+            },
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+
+
 def test_ec_165_rejects_generic_aldehyde_reduction() -> None:
     cls = OxidoreductaseActingOnNADHOrNADPHQuinoneOrSimilarCompoundAsAcceptor()
     reaction = _reaction(
@@ -151,7 +198,11 @@ def test_ec_165_rejects_generic_aldehyde_reduction() -> None:
         ],
         right=[
             {"smiles": "CCO", "name": "ethanol"},
-            {"chebi_id": CHEBI_NADP_PLUS, "smiles": NADP_PLUS_SMILES, "name": "NADP(+)"},
+            {
+                "chebi_id": CHEBI_NADP_PLUS,
+                "smiles": NADP_PLUS_SMILES,
+                "name": "NADP(+)",
+            },
         ],
     )
 
@@ -170,7 +221,11 @@ def test_ec_354_positive_cyclic_amidine_hydrolysis() -> None:
         ],
         right=[
             {"smiles": "CN1CC(=O)NC1=O", "name": "N-methylhydantoin"},
-            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {
+                "chebi_id": CHEBI_NH4,
+                "smiles": "[H][N+]([H])([H])[H]",
+                "name": "ammonium",
+            },
         ],
     )
 
@@ -196,7 +251,11 @@ def test_ec_354_positive_nucleoside_deamination() -> None:
                 "smiles": "O=C1NC=NC2=C1N=CN2[C@@H]1O[C@H](CO)[C@@H](O)[C@H]1O",
                 "name": "inosine",
             },
-            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {
+                "chebi_id": CHEBI_NH4,
+                "smiles": "[H][N+]([H])([H])[H]",
+                "name": "ammonium",
+            },
         ],
     )
 
@@ -214,7 +273,11 @@ def test_ec_354_rejects_linear_amide_hydrolysis() -> None:
         ],
         right=[
             {"smiles": "CC(=O)[O-]", "name": "acetate"},
-            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {
+                "chebi_id": CHEBI_NH4,
+                "smiles": "[H][N+]([H])([H])[H]",
+                "name": "ammonium",
+            },
         ],
     )
 
@@ -232,7 +295,11 @@ def test_ec_355_positive_nitrile_hydrolysis() -> None:
         ],
         right=[
             {"smiles": "[NH3+][C@@H](CC(=O)[O-])C(=O)[O-]", "name": "L-aspartate"},
-            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {
+                "chebi_id": CHEBI_NH4,
+                "smiles": "[H][N+]([H])([H])[H]",
+                "name": "ammonium",
+            },
         ],
     )
 
@@ -252,7 +319,11 @@ def test_ec_355_positive_thiocyanate_hydrolysis() -> None:
         ],
         right=[
             {"smiles": "O=C=S", "name": "carbonyl sulfide"},
-            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {
+                "chebi_id": CHEBI_NH4,
+                "smiles": "[H][N+]([H])([H])[H]",
+                "name": "ammonium",
+            },
         ],
     )
 
@@ -270,7 +341,11 @@ def test_ec_355_rejects_amide_hydrolysis() -> None:
         ],
         right=[
             {"smiles": "[NH3+][C@@H](CC(=O)[O-])C(=O)[O-]", "name": "aspartate"},
-            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {
+                "chebi_id": CHEBI_NH4,
+                "smiles": "[H][N+]([H])([H])[H]",
+                "name": "ammonium",
+            },
         ],
     )
 
@@ -296,7 +371,11 @@ def test_ec_277_positive_nucleotidyl_transfer_to_sugar_phosphate() -> None:
                 "[C@@H](O)[C@H]2O)C(=O)N1",
                 "name": "GDP-D-glucose",
             },
-            {"chebi_id": CHEBI_DIPHOSPHATE, "smiles": DIPHOSPHATE_SMILES, "name": "diphosphate"},
+            {
+                "chebi_id": CHEBI_DIPHOSPHATE,
+                "smiles": DIPHOSPHATE_SMILES,
+                "name": "diphosphate",
+            },
         ],
     )
 
@@ -325,13 +404,106 @@ def test_ec_277_positive_polymerase_like_branch() -> None:
                 "polymer_index": "n+1",
                 "monomer": "ribonucleotide",
             },
-            {"chebi_id": CHEBI_DIPHOSPHATE, "smiles": DIPHOSPHATE_SMILES, "name": "diphosphate"},
+            {
+                "chebi_id": CHEBI_DIPHOSPHATE,
+                "smiles": DIPHOSPHATE_SMILES,
+                "name": "diphosphate",
+            },
         ],
     )
 
     result = cls.check_membership_impl(reaction)
 
     assert result.is_member is True
+
+
+def test_ec_277_positive_triphosphoribosyl_dephospho_coa_transfer() -> None:
+    cls = Nucleotidyltransferase()
+    reaction = _reaction(
+        left=[
+            {"name": "apo-[citrate lyase ACP]"},
+            {
+                "chebi_id": "CHEBI:61378",
+                "name": "2'-(5-triphosphoribosyl)-3'-dephospho-CoA(6-)",
+            },
+        ],
+        right=[
+            {"name": "holo-[citrate lyase ACP] protein"},
+            {
+                "chebi_id": CHEBI_DIPHOSPHATE,
+                "smiles": DIPHOSPHATE_SMILES,
+                "name": "diphosphate",
+            },
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "triphosphoribosyl" in result.explanation.lower()
+
+
+def test_ec_277_positive_carbamoyladenylate_formation() -> None:
+    cls = Nucleotidyltransferase()
+    reaction = _reaction(
+        left=[
+            {"smiles": "C[C@@H](O)[C@H]([NH3+])C(=O)[O-]", "name": "L-threonine"},
+            {
+                "chebi_id": CHEBI_BICARBONATE,
+                "smiles": "O=C([O-])O",
+                "name": "hydrogencarbonate",
+            },
+            {"chebi_id": CHEBI_ATP, "smiles": ATP_SMILES, "name": "ATP"},
+        ],
+        right=[
+            {"name": "L-threonylcarbamoyladenylate"},
+            {
+                "chebi_id": CHEBI_DIPHOSPHATE,
+                "smiles": DIPHOSPHATE_SMILES,
+                "name": "diphosphate",
+            },
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "carbamoyladenylate" in result.explanation.lower()
+
+
+def test_ec_277_positive_atp_assisted_trna_his_guanylylation() -> None:
+    cls = Nucleotidyltransferase()
+    reaction = _reaction(
+        left=[
+            {
+                "name": "a 5'-end ribonucleotide-tRNA(His)",
+                "polymer_type": PolymerType.TRNA,
+                "monomer": "ribonucleotide",
+            },
+            {"chebi_id": CHEBI_GTP, "smiles": GTP_SMILES, "name": "GTP"},
+            {"chebi_id": CHEBI_ATP, "smiles": ATP_SMILES, "name": "ATP"},
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {
+                "name": "a 5'-end phospho-guanosine-ribonucleotide-tRNA(His)",
+                "polymer_type": PolymerType.TRNA,
+                "monomer": "ribonucleotide",
+            },
+            {"chebi_id": CHEBI_AMP, "name": "AMP"},
+            {
+                "chebi_id": CHEBI_DIPHOSPHATE,
+                "smiles": DIPHOSPHATE_SMILES,
+                "name": "diphosphate",
+            },
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "trna(his)" in result.explanation.lower()
 
 
 def test_ec_277_rejects_simple_kinase() -> None:
@@ -353,6 +525,42 @@ def test_ec_277_rejects_simple_kinase() -> None:
     result = cls.check_membership_impl(reaction)
 
     assert result.is_member is False
+
+
+def test_ec_277_rejects_lipoate_protein_ligase_activation() -> None:
+    cls = Nucleotidyltransferase()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:29969",
+                "name": "L-lysyl-[lipoyl-carrier protein]",
+                "polymer_type": PolymerType.PROTEIN,
+                "monomer": "amino acid",
+            },
+            {"chebi_id": "CHEBI:83088", "name": "(R)-lipoate"},
+            {"chebi_id": CHEBI_ATP, "smiles": ATP_SMILES, "name": "ATP"},
+        ],
+        right=[
+            {
+                "chebi_id": "CHEBI:83099",
+                "name": "N(6)-[(R)-lipoyl]-L-lysyl-[lipoyl-carrier protein]",
+                "polymer_type": PolymerType.PROTEIN,
+                "monomer": "amino acid",
+            },
+            {"chebi_id": CHEBI_AMP, "name": "AMP"},
+            {
+                "chebi_id": CHEBI_DIPHOSPHATE,
+                "smiles": DIPHOSPHATE_SMILES,
+                "name": "diphosphate",
+            },
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "ligase" in result.explanation.lower()
 
 
 def test_ec_2499_positive_kdo_transfer() -> None:
@@ -438,7 +646,10 @@ def test_ec_2499_rejects_hexosyltransferase_chemistry() -> None:
         ],
         right=[
             {"chebi_id": "CHEBI:58223", "name": "UDP"},
-            {"smiles": "CO[C@H]1O[C@@H](CO)[C@H](O)[C@@H](O)[C@H]1O", "name": "methyl glucoside"},
+            {
+                "smiles": "CO[C@H]1O[C@@H](CO)[C@H](O)[C@@H](O)[C@H]1O",
+                "name": "methyl glucoside",
+            },
             {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
         ],
     )
@@ -487,7 +698,9 @@ def test_validator_accepts_ec_only_alignment_when_go_id_is_absent() -> None:
         docstring="Transferring other glycosyl groups.",
     )
     validator = GoTermValidator(
-        adapter=FakeOntologyAdapter({"EC:2.4.99": "Transferring other glycosyl groups"}),
+        adapter=FakeOntologyAdapter(
+            {"EC:2.4.99": "Transferring other glycosyl groups"}
+        ),
     )
 
     result = validator.validate_class(cls)

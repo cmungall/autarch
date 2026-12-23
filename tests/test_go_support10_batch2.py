@@ -7,6 +7,9 @@ from typing_extensions import TypedDict
 from autarch.datamodel import Participant, PolymerType, Reaction
 from autarch.molecules import (
     CHEBI_ADP,
+    CHEBI_AMP,
+    CHEBI_ATP,
+    CHEBI_CO2,
     CHEBI_CTP,
     CHEBI_DIPHOSPHATE,
     CHEBI_GTP,
@@ -150,6 +153,38 @@ def test_go_0004029_rejects_nadp_branch() -> None:
     assert cls.check_membership_impl(reaction).is_member is False
 
 
+def test_go_0004029_rejects_formate_dehydrogenase() -> None:
+    cls = AldehydeDehydrogenaseNAD()
+    reaction = _reaction(
+        left=[
+            {"smiles": "[H]C(=O)[O-]", "name": "formate"},
+            {"chebi_id": CHEBI_NAD_PLUS, "name": "NAD+"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_CO2, "name": "CO2"},
+            {"chebi_id": CHEBI_NADH, "name": "NADH"},
+        ],
+    )
+    assert cls.check_membership_impl(reaction).is_member is False
+
+
+def test_go_0004029_rejects_oxo_acid_dehydrogenase() -> None:
+    cls = AldehydeDehydrogenaseNAD()
+    reaction = _reaction(
+        left=[
+            {"smiles": "CC(=O)C(=O)[O-]", "name": "pyruvate"},
+            {"chebi_id": CHEBI_COA, "name": "CoA"},
+            {"chebi_id": CHEBI_NAD_PLUS, "name": "NAD+"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_ACETYL_COA, "smiles": "CC(=O)SCC", "name": "acetyl-CoA"},
+            {"chebi_id": CHEBI_CO2, "name": "CO2"},
+            {"chebi_id": CHEBI_NADH, "name": "NADH"},
+        ],
+    )
+    assert cls.check_membership_impl(reaction).is_member is False
+
+
 def test_go_0008106_positive_alcohol_dehydrogenase_nadp() -> None:
     cls = AlcoholDehydrogenaseNADP()
     reaction = _reaction(
@@ -217,13 +252,96 @@ def test_go_0070567_positive_cytidylyltransferase() -> None:
     assert cls.check_membership_impl(_polymer_extension_reaction(CHEBI_GTP)).is_member is False
 
 
+def test_go_0070567_accepts_trna_cca_end_addition() -> None:
+    reaction = Reaction(
+        left_participants=[
+            Participant(name="a tRNA precursor"),
+            Participant(chebi_id=CHEBI_CTP, name="CTP", count=2),
+            Participant(chebi_id=CHEBI_ATP, name="ATP"),
+        ],
+        right_participants=[
+            Participant(name="a tRNA with a 3' CCA end"),
+            Participant(chebi_id=CHEBI_DIPHOSPHATE, name="diphosphate", count=3),
+        ],
+        label=(
+            "a tRNA precursor + 2 CTP + ATP = "
+            "a tRNA with a 3' CCA end + 3 diphosphate"
+        ),
+    )
+
+    assert Cytidylyltransferase().check_membership_impl(reaction).is_member is True
+
+
 def test_go_0070568_positive_guanylyltransferase() -> None:
     cls = Guanylyltransferase()
     assert cls.check_membership_impl(_polymer_extension_reaction(CHEBI_GTP)).is_member is True
     assert cls.check_membership_impl(_polymer_extension_reaction(CHEBI_CTP)).is_member is False
 
 
+def test_go_0070568_accepts_trna_his_guanylylation() -> None:
+    reaction = Reaction(
+        left_participants=[
+            Participant(name="a 5'-end ribonucleotide-tRNA(His)"),
+            Participant(chebi_id=CHEBI_GTP, name="GTP"),
+            Participant(chebi_id=CHEBI_ATP, name="ATP"),
+            Participant(chebi_id=CHEBI_H2O, name="water"),
+        ],
+        right_participants=[
+            Participant(name="a 5'-end phospho-guanosine-ribonucleotide-tRNA(His)"),
+            Participant(chebi_id=CHEBI_AMP, name="AMP"),
+            Participant(chebi_id=CHEBI_DIPHOSPHATE, name="diphosphate", count=2),
+            Participant(chebi_id=CHEBI_H_PLUS, name="hydron"),
+        ],
+        label=(
+            "a 5'-end ribonucleotide-tRNA(His) + GTP + ATP + H2O = "
+            "a 5'-end phospho-guanosine-ribonucleotide-tRNA(His) + AMP + "
+            "2 diphosphate + H(+)"
+        ),
+    )
+
+    assert Guanylyltransferase().check_membership_impl(reaction).is_member is True
+
+
 def test_go_0070569_positive_uridylyltransferase() -> None:
     cls = Uridylyltransferase()
     assert cls.check_membership_impl(_polymer_extension_reaction(CHEBI_UTP)).is_member is True
     assert cls.check_membership_impl(_polymer_extension_reaction(CHEBI_CTP)).is_member is False
+
+
+def test_go_0070569_accepts_generic_udp_monosaccharide_formation() -> None:
+    reaction = Reaction(
+        left_participants=[
+            Participant(name="a monosaccharide 1-phosphate"),
+            Participant(chebi_id=CHEBI_UTP, name="UTP"),
+            Participant(chebi_id=CHEBI_H_PLUS, name="hydron"),
+        ],
+        right_participants=[
+            Participant(name="a UDP-monosaccharide"),
+            Participant(chebi_id=CHEBI_DIPHOSPHATE, name="diphosphate"),
+        ],
+        label=(
+            "a monosaccharide 1-phosphate + UTP + H(+) = "
+            "a UDP-monosaccharide + diphosphate"
+        ),
+    )
+
+    assert Uridylyltransferase().check_membership_impl(reaction).is_member is True
+
+
+def test_go_0070569_accepts_udp_sugar_exchange_text_donor() -> None:
+    reaction = Reaction(
+        left_participants=[
+            Participant(name="alpha-D-galactose 1-phosphate"),
+            Participant(name="UDP-alpha-D-glucose"),
+        ],
+        right_participants=[
+            Participant(name="alpha-D-glucose 1-phosphate"),
+            Participant(name="UDP-alpha-D-galactose"),
+        ],
+        label=(
+            "alpha-D-galactose 1-phosphate + UDP-alpha-D-glucose = "
+            "alpha-D-glucose 1-phosphate + UDP-alpha-D-galactose"
+        ),
+    )
+
+    assert Uridylyltransferase().check_membership_impl(reaction).is_member is True

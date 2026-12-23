@@ -22,12 +22,23 @@ class PolyamineOxidase(ReactionClass):
     EC_NUMBER_PREFIX = "1.5.3.17"
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
 
-    SUBSTRATE_TO_PRODUCTS = {
-        "CHEBI:58101": {"CHEBI:30322", "CHEBI:57834"},
-        "CHEBI:45725": {"CHEBI:133427", "CHEBI:57834"},
-        "CHEBI:57834": {"CHEBI:133427", "CHEBI:326268"},
-        "CHEBI:58324": {"CHEBI:30322", "CHEBI:326268"},
-        "CHEBI:58535": {"CHEBI:7386", "CHEBI:57484"},
+    SUBSTRATE_TO_PRODUCT_SETS = {
+        "CHEBI:58101": (
+            frozenset({"CHEBI:30322", "CHEBI:57834"}),
+            frozenset({"CHEBI:58858", "CHEBI:57484"}),
+        ),
+        "CHEBI:45725": (
+            frozenset({"CHEBI:133427", "CHEBI:57834"}),
+            frozenset({"CHEBI:58869", "CHEBI:57484"}),
+        ),
+        "CHEBI:57834": (
+            frozenset({"CHEBI:133427", "CHEBI:326268"}),
+            frozenset({"CHEBI:58264", "CHEBI:57484"}),
+        ),
+        "CHEBI:58324": (frozenset({"CHEBI:30322", "CHEBI:326268"}),),
+        "CHEBI:58535": (frozenset({"CHEBI:7386", "CHEBI:57484"}),),
+        "CHEBI:58704": (frozenset({"CHEBI:57920", "CHEBI:133427"}),),
+        "CHEBI:58550": (frozenset({"CHEBI:30322", "CHEBI:58324"}),),
     }
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
@@ -54,12 +65,13 @@ class PolyamineOxidase(ReactionClass):
             )
 
         substrate = left_core[0]
-        if substrate not in self.SUBSTRATE_TO_PRODUCTS:
+        product_sets = self.SUBSTRATE_TO_PRODUCT_SETS.get(substrate)
+        if product_sets is None:
             return ClassificationResult(
                 is_member=False,
                 explanation="No supported polyamine substrate detected",
             )
-        if set(right_core) != self.SUBSTRATE_TO_PRODUCTS[substrate]:
+        if frozenset(right_core) not in product_sets:
             return ClassificationResult(
                 is_member=False,
                 explanation="Products do not match a supported polyamine oxidase branch",

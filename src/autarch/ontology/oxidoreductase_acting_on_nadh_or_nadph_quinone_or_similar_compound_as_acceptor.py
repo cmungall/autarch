@@ -76,8 +76,8 @@ class OxidoreductaseActingOnNADHOrNADPHQuinoneOrSimilarCompoundAsAcceptor(Oxidor
             )
 
         donor_id, oxidized_id = donor_pair
-        left_reactive = self._drop_one_chebi(left, donor_id)
-        right_reactive = self._drop_one_chebi(right, oxidized_id)
+        left_reactive = self._drop_all_chebi(left, donor_id)
+        right_reactive = self._drop_all_chebi(right, oxidized_id)
         left_reactive = [
             participant
             for participant in left_reactive
@@ -88,6 +88,8 @@ class OxidoreductaseActingOnNADHOrNADPHQuinoneOrSimilarCompoundAsAcceptor(Oxidor
             for participant in right_reactive
             if participant.chebi_id not in self.RIGHT_SPECTATOR_CHEBIS
         ]
+        left_reactive = self._prefer_structural_participants(left_reactive)
+        right_reactive = self._prefer_structural_participants(right_reactive)
 
         substrate = self._collapse_uniform_participants(left_reactive)
         product = self._collapse_uniform_participants(right_reactive)
@@ -165,16 +167,19 @@ class OxidoreductaseActingOnNADHOrNADPHQuinoneOrSimilarCompoundAsAcceptor(Oxidor
         return None
 
     @staticmethod
+    def _drop_all_chebi(participants: list[Participant], chebi_id: str) -> list[Participant]:
+        """Remove cofactor participants, including duplicated cache placeholders."""
+        return [participant for participant in participants if participant.chebi_id != chebi_id]
+
+    @staticmethod
     def _drop_one_chebi(participants: list[Participant], chebi_id: str) -> list[Participant]:
-        """Remove one instance of a participant, respecting stoichiometric count."""
+        """Remove one participant instance, preserving subclass behavior."""
         remaining: list[Participant] = []
         removed = False
         for participant in participants:
             if not removed and participant.chebi_id == chebi_id:
                 if participant.count > 1:
-                    remaining.append(
-                        participant.model_copy(update={"count": participant.count - 1})
-                    )
+                    remaining.append(participant.model_copy(update={"count": participant.count - 1}))
                 removed = True
                 continue
             remaining.append(participant)
@@ -189,6 +194,12 @@ class OxidoreductaseActingOnNADHOrNADPHQuinoneOrSimilarCompoundAsAcceptor(Oxidor
         if all(representative.is_same_molecule(candidate) for candidate in participants[1:]):
             return representative
         return None
+
+    @staticmethod
+    def _prefer_structural_participants(participants: list[Participant]) -> list[Participant]:
+        """Ignore name-only cache placeholders when structural participants are present."""
+        structural = [participant for participant in participants if participant.get_mol() is not None]
+        return structural or participants
 
     def _is_special_similar_acceptor_pair(
         self,

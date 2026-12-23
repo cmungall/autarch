@@ -1,12 +1,11 @@
 """Translocase linked to reductive dehalogenation.
 
-EC 7.6 translocases use reductive dehalogenation energy to power active transport.
-These are extremely rare enzymes found in organohalide-respiring bacteria.
+Operational helper for transport coupled to reductive dehalogenation chemistry.
 """
 
 from typing import ClassVar, Optional
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.primary_active_transmembrane_transporter import (
     PrimaryActiveTransmembraneTransporter,
 )
@@ -33,8 +32,10 @@ class TranslocaseLinkedToReductiveDehalogenation(PrimaryActiveTransmembraneTrans
       coupled to proton translocation across membranes
     """
 
-    GO_ID = "GO:0015399"  # primary active transmembrane transporter activity
-    EC_NUMBER_PREFIX: ClassVar[Optional[str]] = "7.6.-.-"
+    # No exact GO term is present in the local cache. EC 7.6 is a
+    # transported-substrate branch, not reductive-dehalogenation coupling.
+    GO_ID: ClassVar[Optional[str]] = None
+    EC_NUMBER_PREFIX: ClassVar[Optional[str]] = None
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is a reductive dehalogenation-coupled translocase.
@@ -63,20 +64,12 @@ class TranslocaseLinkedToReductiveDehalogenation(PrimaryActiveTransmembraneTrans
             p.chebi_id in HALIDE_IDS
             for p in reaction.right_participants
         )
-
-        # Also check labels for halide/dehalogenation indicators
-        all_names = [
-            p.name.lower()
-            for p in reaction.left_participants + reaction.right_participants
-            if p.name
-        ]
-        has_halide_label = any(
-            term in name
-            for name in all_names
-            for term in ("chloride", "bromide", "fluoride", "iodide", "dehalogen")
+        has_organic_halogen_substrate = any(
+            _is_organic_halogen_substrate(participant)
+            for participant in reaction.left_participants
         )
 
-        if not (has_halide_product or has_halide_label):
+        if not (has_halide_product and has_organic_halogen_substrate):
             return ClassificationResult(
                 is_member=False,
                 explanation="No halide produced - not reductive dehalogenation-coupled translocase",
@@ -87,3 +80,27 @@ class TranslocaseLinkedToReductiveDehalogenation(PrimaryActiveTransmembraneTrans
             is_member=True,
             explanation=f"Translocase (reductive dehalogenation-coupled): {', '.join(transport_info)}",
         )
+
+
+HALOGEN_ATOMIC_NUMBERS = {9, 17, 35, 53}
+
+
+def _is_organic_halogen_substrate(participant: Participant) -> bool:
+    """Return True for non-halide substrates bearing a carbon-halogen bond candidate."""
+    if participant.chebi_id in HALIDE_IDS:
+        return False
+
+    mol = participant.get_mol()
+    if mol is not None:
+        has_carbon = any(atom.GetAtomicNum() == 6 for atom in mol.GetAtoms())
+        has_halogen = any(
+            atom.GetAtomicNum() in HALOGEN_ATOMIC_NUMBERS for atom in mol.GetAtoms()
+        )
+        if has_carbon and has_halogen:
+            return True
+
+    text = (participant.name or "").casefold()
+    return any(
+        term in text
+        for term in ("chloro", "bromo", "fluoro", "iodo", "organohalide", "halogenated")
+    )

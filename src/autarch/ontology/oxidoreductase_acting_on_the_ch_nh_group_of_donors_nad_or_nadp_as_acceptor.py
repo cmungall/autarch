@@ -22,6 +22,11 @@ from autarch.molecules import (
     CHEBI_O2,
 )
 from autarch.ontology.oxidoreductase import Oxidoreductase
+from autarch.ontology.oxidoreductase_acting_on_the_ch_nh_group_of_donors import (
+    OxidoreductaseActingOnTheCHNHGroupOfDonors,
+)
+
+CHEBI_METHYLAMMONIUM = "CHEBI:59338"
 
 
 class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreductase):
@@ -36,6 +41,7 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
     EC_NUMBER_PREFIX = "1.5.1.-"
     OXIDIZED_NICOTINAMIDES = {CHEBI_NAD_PLUS, CHEBI_NADP_PLUS}
     REDUCED_NICOTINAMIDES = {CHEBI_NADH, CHEBI_NADPH}
+    FREE_AMINE_PRODUCTS = {CHEBI_NH3, CHEBI_NH4, CHEBI_METHYLAMMONIUM}
     LEFT_SPECTATOR_CHEBIS = OXIDIZED_NICOTINAMIDES | {CHEBI_H2O, CHEBI_H_PLUS}
     RIGHT_SPECTATOR_CHEBIS = REDUCED_NICOTINAMIDES | {CHEBI_H2O, CHEBI_H_PLUS}
     SECONDARY_AMINE_PATTERN = Chem.MolFromSmarts(
@@ -67,6 +73,12 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
         )
         if forward.is_member:
             return forward
+
+        if self._has_parent_chnh_nicotinamide_family(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="NAD(P)-linked CH-NH oxidoreduction matched by the broader CH-NH donor family",
+            )
 
         reverse = self._check_direction(
             reaction.right_participants,
@@ -103,16 +115,22 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
                 explanation="No substantive non-cofactor participants remain after removing spectators",
             )
 
-        if any(participant.get_mol() is None for participant in left_reactive + right_reactive):
+        if any(
+            participant.get_mol() is None
+            for participant in left_reactive + right_reactive
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="Missing structural information for substantive participants",
             )
 
-        if any(participant.chebi_id in {CHEBI_NH3, CHEBI_NH4} for participant in right_reactive):
+        if any(
+            participant.chebi_id in self.FREE_AMINE_PRODUCTS
+            for participant in right_reactive
+        ):
             return ClassificationResult(
                 is_member=False,
-                explanation="Free ammonia production indicates CH-NH2 dehydrogenase chemistry",
+                explanation="Free ammonia or methylamine production indicates CH-NH2 dehydrogenase chemistry",
             )
 
         if self._has_scaffold_preserving_n_redox(left_reactive, right_reactive):
@@ -132,6 +150,27 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
             explanation="No scaffold-preserving or cleavage CH-NH redox mode matched",
         )
 
+    def _has_parent_chnh_nicotinamide_family(self, reaction: Reaction) -> bool:
+        """Reuse parent CH-NH family markers when NAD(P) is the acceptor."""
+        if not self._has_nicotinamide_pair(
+            reaction.left_participants,
+            reaction.right_participants,
+        ):
+            return False
+        right_reactive = self._reactive_participants(
+            reaction.right_participants,
+            self.RIGHT_SPECTATOR_CHEBIS,
+        )
+        if any(
+            participant.chebi_id in self.FREE_AMINE_PRODUCTS
+            for participant in right_reactive
+        ):
+            return False
+        parent_result = OxidoreductaseActingOnTheCHNHGroupOfDonors().check_membership(
+            reaction
+        )
+        return parent_result.is_member
+
     def _has_scaffold_preserving_n_redox(
         self,
         left_reactive: list[Participant],
@@ -144,7 +183,9 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
                     continue
                 if self._nitrogen_atom_count(substrate) == 0:
                     continue
-                hydrogen_loss = self._hydrogen_count(substrate) - self._hydrogen_count(product)
+                hydrogen_loss = self._hydrogen_count(substrate) - self._hydrogen_count(
+                    product
+                )
                 if hydrogen_loss <= 0 or hydrogen_loss > 4:
                     continue
                 if self._nitrogen_redox_progression(substrate, product):
@@ -167,9 +208,12 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
         if not self._has_pattern(substrate, self.SECONDARY_AMINE_PATTERN):
             return False
 
-        has_n_product = any(self._nitrogen_atom_count(participant) > 0 for participant in right_reactive)
+        has_n_product = any(
+            self._nitrogen_atom_count(participant) > 0 for participant in right_reactive
+        )
         has_carbonyl_product = any(
-            self._has_pattern(participant, self.CARBONYL_PATTERN) for participant in right_reactive
+            self._has_pattern(participant, self.CARBONYL_PATTERN)
+            for participant in right_reactive
         )
         return has_n_product and has_carbonyl_product
 
@@ -183,7 +227,12 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
         right_reduced = self._count_chebis(right, self.REDUCED_NICOTINAMIDES)
         left_reduced = self._count_chebis(left, self.REDUCED_NICOTINAMIDES)
         right_oxidized = self._count_chebis(right, self.OXIDIZED_NICOTINAMIDES)
-        return left_oxidized in {1, 2} and left_oxidized == right_reduced and left_reduced == 0 and right_oxidized == 0
+        return (
+            left_oxidized in {1, 2}
+            and left_oxidized == right_reduced
+            and left_reduced == 0
+            and right_oxidized == 0
+        )
 
     @staticmethod
     def _has_external_oxidant(reaction: Reaction) -> bool:
@@ -225,11 +274,18 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
         """Check that nitrogen moves from a more reduced to a more oxidized state."""
         substrate_profile = cls._nitrogen_profile(substrate)
         product_profile = cls._nitrogen_profile(product)
-        substrate_reduced = substrate_profile["amine"] + substrate_profile["aromatic_nh"]
+        substrate_reduced = (
+            substrate_profile["amine"] + substrate_profile["aromatic_nh"]
+        )
         product_reduced = product_profile["amine"] + product_profile["aromatic_nh"]
-        substrate_oxidized = substrate_profile["imine"] + substrate_profile["aromatic_n"]
+        substrate_oxidized = (
+            substrate_profile["imine"] + substrate_profile["aromatic_n"]
+        )
         product_oxidized = product_profile["imine"] + product_profile["aromatic_n"]
-        if substrate_reduced > product_reduced and product_oxidized > substrate_oxidized:
+        if (
+            substrate_reduced > product_reduced
+            and product_oxidized > substrate_oxidized
+        ):
             return True
         return (
             substrate_reduced - product_reduced >= 2
@@ -247,7 +303,9 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
         )
 
     @classmethod
-    def _same_heavy_atom_composition(cls, left: Participant, right: Participant) -> bool:
+    def _same_heavy_atom_composition(
+        cls, left: Participant, right: Participant
+    ) -> bool:
         """Compare atom counts excluding hydrogen."""
         return cls._heavy_atom_counts(left) == cls._heavy_atom_counts(right)
 
@@ -258,9 +316,7 @@ class OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor(Oxidoreducta
         if mol is None:
             return Counter()
         return Counter(
-            atom.GetAtomicNum()
-            for atom in mol.GetAtoms()
-            if atom.GetAtomicNum() != 1
+            atom.GetAtomicNum() for atom in mol.GetAtoms() if atom.GetAtomicNum() != 1
         )
 
     @staticmethod

@@ -35,7 +35,7 @@ class ShortChain2MethylFattyAcylCoADehydrogenaseActivity(ReactionClass):
         reverse = self._check_direction(
             left_ids=[p.chebi_id for p in reaction.right_participants if p.chebi_id],
             right_ids=[p.chebi_id for p in reaction.left_participants if p.chebi_id],
-            substrate_to_product={v: k for k, v in self.SUBSTRATE_TO_PRODUCT.items()},
+            substrate_to_product=self.SUBSTRATE_TO_PRODUCT,
             explanation="short-chain 2-methyl fatty acyl-CoA dehydrogenase activity: ETF-linked oxidation of a short-chain 2-methyl acyl-CoA (reverse reaction orientation)",
         )
         if reverse.is_member:

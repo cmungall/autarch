@@ -9,11 +9,14 @@ from rdkit import Chem
 from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import (
     CHEBI_ADP,
+    CHEBI_AMP,
     CHEBI_ATP,
     CHEBI_CO2,
+    CHEBI_DIPHOSPHATE,
     CHEBI_FAD,
     CHEBI_FADH2,
     CHEBI_H2O,
+    CHEBI_H_PLUS,
     CHEBI_NADH,
     CHEBI_NADPH,
     CHEBI_NADP_PLUS,
@@ -57,6 +60,10 @@ class RacemaseAndEpimeraseActingOnAminoAcidsAndDerivatives(RacemaseAndEpimerase)
                 is_member=False,
                 explanation="Transport reaction - not amino-acid racemase chemistry",
             )
+
+        atp_coupled_result = self._check_atp_dependent_racemase(reaction)
+        if atp_coupled_result.is_member:
+            return atp_coupled_result
 
         chebis = {
             participant.chebi_id
@@ -102,6 +109,73 @@ class RacemaseAndEpimeraseActingOnAminoAcidsAndDerivatives(RacemaseAndEpimerase)
         return ClassificationResult(
             is_member=True,
             explanation="Amino-acid racemase/epimerase: stereochemical inversion of an amino-acid-like scaffold",
+        )
+
+    def _check_atp_dependent_racemase(
+        self,
+        reaction: Reaction,
+    ) -> ClassificationResult:
+        """Detect ATP-hydrolysis-coupled amino-acid racemization."""
+        left_ids = {
+            participant.chebi_id
+            for participant in reaction.left_participants
+            if participant.chebi_id
+        }
+        right_ids = {
+            participant.chebi_id
+            for participant in reaction.right_participants
+            if participant.chebi_id
+        }
+        if not {CHEBI_ATP, CHEBI_H2O} <= left_ids or not {
+            CHEBI_AMP,
+            CHEBI_DIPHOSPHATE,
+        } <= right_ids:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No ATP-hydrolysis-coupled amino-acid racemase pattern",
+            )
+
+        left_core = [
+            participant
+            for participant in reaction.left_participants
+            if participant.chebi_id not in {CHEBI_ATP, CHEBI_H2O}
+        ]
+        right_core = [
+            participant
+            for participant in reaction.right_participants
+            if participant.chebi_id
+            not in {CHEBI_AMP, CHEBI_DIPHOSPHATE, CHEBI_H_PLUS}
+        ]
+        if len(left_core) != 1 or len(right_core) != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="ATP-dependent racemase requires one amino-acid substrate/product pair",
+            )
+
+        substrate = left_core[0]
+        product = right_core[0]
+        if not (
+            self._is_amino_acid_derivative(substrate)
+            and self._is_amino_acid_derivative(product)
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation="ATP-dependent racemase core is not amino-acid-like",
+            )
+        if not self._same_connectivity_ignore_stereo(substrate, product):
+            return ClassificationResult(
+                is_member=False,
+                explanation="ATP-dependent amino-acid racemization conserves molecular connectivity",
+            )
+        if not self._has_stereochemical_inversion(substrate, product):
+            return ClassificationResult(
+                is_member=False,
+                explanation="No amino-acid stereochemical inversion detected in ATP-dependent racemase",
+            )
+
+        return ClassificationResult(
+            is_member=True,
+            explanation="Amino-acid racemase/epimerase: ATP-hydrolysis-coupled stereochemical inversion of an amino-acid-like scaffold",
         )
 
     @classmethod

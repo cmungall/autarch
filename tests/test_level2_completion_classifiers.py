@@ -6,6 +6,7 @@ import pytest
 
 from autarch.datamodel import Participant, PolymerType, Reaction
 from autarch.molecules import (
+    CHEBI_ADP,
     CHEBI_AMP,
     CHEBI_ATP,
     CHEBI_H2O,
@@ -40,9 +41,6 @@ CHEBI_PEPTIDYL_PROLINE_TRANS = "CHEBI:83154"
 CHEBI_DIPHOSPHATE = "CHEBI:33019"
 CHEBI_TYROSINE = "CHEBI:58315"
 CHEBI_TRNA = "CHEBI:64908"
-CHEBI_CYTOCHROME_C_REDUCED = "CHEBI:29034"
-CHEBI_CYTOCHROME_C_OXIDIZED = "CHEBI:29033"
-
 
 def _reaction(
     left: list[Participant],
@@ -141,13 +139,12 @@ def test_ec_61_positive_forming_carbon_oxygen_bonds() -> None:
 def test_ec_71_positive_translocation_of_hydrons() -> None:
     reaction = _reaction(
         left=[
-            Participant(chebi_id=CHEBI_CYTOCHROME_C_REDUCED),
-            Participant(chebi_id=CHEBI_O2),
-            Participant(chebi_id=CHEBI_H_PLUS),
+            Participant(chebi_id=CHEBI_H_PLUS, name="hydron", location="in"),
+            Participant(chebi_id=CHEBI_ATP, name="ATP"),
         ],
         right=[
-            Participant(chebi_id=CHEBI_CYTOCHROME_C_OXIDIZED),
-            Participant(chebi_id=CHEBI_H2O),
+            Participant(chebi_id=CHEBI_H_PLUS, name="hydron", location="out"),
+            Participant(chebi_id=CHEBI_ADP, name="ADP"),
         ],
     )
     assert TranslocationOfHydrons().check_membership(reaction).is_member is True

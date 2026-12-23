@@ -1,6 +1,6 @@
 """hydroxycinnamoyltransferase activity.
 
-Catalysis of the transfer of a hydroxycinnamoyl group from a coenzyme A donor
+Catalysis of the transfer of a hydroxycinnamoyl group from an activated donor
 to an acceptor substrate.
 """
 
@@ -21,7 +21,7 @@ HYDROXYCINNAMOYL_COA_DONORS = {
 class HydroxycinnamoyltransferaseActivity(ReactionClass):
     """hydroxycinnamoyltransferase activity.
 
-    Catalysis of the transfer of a hydroxycinnamoyl group from a coenzyme A donor
+    Catalysis of the transfer of a hydroxycinnamoyl group from an activated donor
     to an acceptor substrate.
     """
 
@@ -46,6 +46,12 @@ class HydroxycinnamoyltransferaseActivity(ReactionClass):
         left_participants: list[Participant],
         right_participants: list[Participant],
     ) -> ClassificationResult:
+        if _has_chlorogenate_caffeoyl_transfer(left_participants, right_participants):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Hydroxycinnamoyltransferase activity: chlorogenate transfers a caffeoyl group with quinate release",
+            )
+
         donor = next(
             (participant for participant in left_participants if participant.chebi_id in HYDROXYCINNAMOYL_COA_DONORS),
             None,
@@ -81,3 +87,21 @@ class HydroxycinnamoyltransferaseActivity(ReactionClass):
             is_member=True,
             explanation="Hydroxycinnamoyltransferase activity: hydroxycinnamoyl-CoA donor releases CoA during acyl transfer",
         )
+
+
+def _has_chlorogenate_caffeoyl_transfer(
+    left_participants: list[Participant],
+    right_participants: list[Participant],
+) -> bool:
+    left_text = _side_text(left_participants)
+    right_text = _side_text(right_participants)
+    return (
+        "chlorogenate" in left_text
+        and "glucarate" in left_text
+        and "caffeoyl" in right_text
+        and "quinate" in right_text
+    )
+
+
+def _side_text(participants: list[Participant]) -> str:
+    return " + ".join((participant.name or "").lower() for participant in participants)

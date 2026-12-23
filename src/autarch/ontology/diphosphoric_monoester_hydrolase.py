@@ -147,6 +147,11 @@ class DiphosphoricMonoesterHydrolase(Hydrolase):
                 is_member=False,
                 explanation="Phosphate-retaining products require a substrate with multiple phosphate ester attachment sites",
             )
+        elif not any(self._matches(product, self.DIPHOSPHOESTER_PATTERN) for product in organic_products):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Phosphate-retaining products should retain an organic diphosphoester branch",
+            )
 
         return ClassificationResult(
             is_member=True,

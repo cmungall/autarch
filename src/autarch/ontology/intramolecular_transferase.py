@@ -8,7 +8,9 @@ from autarch.ontology.ec_prefix_aggregate import (
 from autarch.ontology.intramolecular_phosphotransferase import IntramolecularPhosphotransferase
 from autarch.ontology.phosphotransferases_phosphomutases import PhosphotransferasesPhosphomutases
 from autarch.ontology.reaction import ReactionClass
+from autarch.ontology.transferring_acyl_groups import TransferringAcylGroups
 from autarch.ontology.transferring_amino_groups import TransferringAminoGroups
+from autarch.ontology.transferring_hydroxy_groups import TransferringHydroxyGroups
 from autarch.ontology.transferring_other_groups import TransferringOtherGroups
 
 
@@ -20,7 +22,9 @@ class IntramolecularTransferase(ReactionClass):
     CHILD_CLASSES = (
         IntramolecularPhosphotransferase,
         PhosphotransferasesPhosphomutases,
+        TransferringAcylGroups,
         TransferringAminoGroups,
+        TransferringHydroxyGroups,
         TransferringOtherGroups,
     )
 

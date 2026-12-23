@@ -12,12 +12,36 @@ Key features:
 - Oxidation at sp3 carbon in non-standard contexts
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
-from autarch.ontology.oxidoreductase import Oxidoreductase
+import re
 
-# Thioredoxin (disulfide/dithiol) - key acceptor for EC 1.17.4
-CHEBI_THIOREDOXIN_DISULFIDE = "CHEBI:50058"  # oxidized thioredoxin
-CHEBI_THIOREDOXIN_DITHIOL = "CHEBI:29950"  # reduced thioredoxin
+from autarch.datamodel import ClassificationResult, Participant, Reaction
+from autarch.ontology.oxidoreductase import Oxidoreductase
+from autarch.ontology.oxidoreductase_acting_on_ch_or_ch2_groups_disulfide_as_acceptor import (
+    OxidoreductaseActingOnCHOrCH2GroupsDisulfideAsAcceptor,
+)
+
+XANTHINE_LABEL = re.compile(r"\bxanthine\b")
+OXIDIZED_IRON_SULFUR_CHEBIS = {"CHEBI:33737", "CHEBI:33722"}
+REDUCED_IRON_SULFUR_CHEBIS = {"CHEBI:33738", "CHEBI:33723"}
+CH_CH2_LABEL_FAMILIES = (
+    ("catechin", "leucocyanidin"),
+    ("nicotinate", "hydroxynicotinate"),
+    ("hydroxynicotinate", "dihydroxynicotinate"),
+    ("juglone", "naphthoquinone"),
+    ("methylphenol", "hydroxybenzaldehyde"),
+    ("4-hydroxyphenylpyruvate",),
+    ("ribonucleoside-diphosphate reductase",),
+    ("ribonucleoside diphosphate reductase",),
+)
+CARRIER_CH_CH2_LABEL_FAMILIES = (
+    ("methylphenol", "hydroxybenzaldehyde"),
+    ("isopentenyl diphosphate", "hydroxy-3-methylbut-2-enyl diphosphate"),
+    ("dimethylallyl diphosphate", "hydroxy-3-methylbut-2-enyl diphosphate"),
+    (
+        "hydroxy-3-methylbut-2-enyl diphosphate",
+        "2-c-methyl-d-erythritol 2,4-cyclic diphosphate",
+    ),
+)
 
 
 class OxidoreductaseActingOnCHOrCH2Groups(Oxidoreductase):
@@ -34,35 +58,39 @@ class OxidoreductaseActingOnCHOrCH2Groups(Oxidoreductase):
         2. Look for thioredoxin/disulfide acceptors (EC 1.17.4 - reductases)
         3. Look for label indicators: xanthine, ribonucleoside-diphosphate reductase
         """
-        # First check parent
+        disulfide_acceptor_result = (
+            OxidoreductaseActingOnCHOrCH2GroupsDisulfideAsAcceptor().check_membership(
+                reaction
+            )
+        )
+        if disulfide_acceptor_result.is_member:
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "CH/CH2 oxidoreductase parent via disulfide-acceptor child: "
+                    f"{disulfide_acceptor_result.explanation}"
+                ),
+            )
+
+        label_lower = reaction.label.lower() if reaction.label else ""
+        has_ch_label = _has_supported_ch_ch2_label(label_lower)
+
+        if _has_supported_carrier_ch_ch2_label(
+            label_lower
+        ) and _has_oxidized_to_reduced_carrier(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "CH/CH2 oxidoreductase: supported substrate-family label "
+                    "with oxidized-to-reduced ferredoxin/azurin carrier"
+                ),
+            )
+
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
             return ClassificationResult(
                 is_member=False,
                 explanation=f"Not an oxidoreductase: {parent_result.explanation}",
-            )
-
-        label_lower = reaction.label.lower() if reaction.label else ""
-
-        # Check for thioredoxin as acceptor (EC 1.17.4 - ribonucleoside-diphosphate reductase)
-        has_thioredoxin = any(
-            p.chebi_id in {CHEBI_THIOREDOXIN_DISULFIDE, CHEBI_THIOREDOXIN_DITHIOL}
-            for p in reaction.left_participants + reaction.right_participants
-        ) or "thioredoxin" in label_lower
-
-        # Label-based detection for well-known EC 1.17 reactions
-        ch_oxidation_labels = [
-            "xanthine",
-            "ribonucleoside-diphosphate reductase",
-            "ribonucleoside diphosphate reductase",
-            "4-hydroxyphenylpyruvate",
-        ]
-        has_ch_label = any(pat in label_lower for pat in ch_oxidation_labels)
-
-        if has_thioredoxin:
-            return ClassificationResult(
-                is_member=True,
-                explanation="CH/CH2 oxidoreductase: thioredoxin-dependent reductase",
             )
 
         if has_ch_label:
@@ -75,3 +103,74 @@ class OxidoreductaseActingOnCHOrCH2Groups(Oxidoreductase):
             is_member=False,
             explanation="No CH/CH2 oxidoreductase pattern detected",
         )
+
+
+def _has_supported_ch_ch2_label(label_lower: str) -> bool:
+    """Return True when the label names a supported EC 1.17 substrate family."""
+    if XANTHINE_LABEL.search(label_lower) and "urate" in label_lower:
+        return True
+    return any(
+        all(_label_has_term(label_lower, term) for term in family)
+        for family in CH_CH2_LABEL_FAMILIES
+    )
+
+
+def _has_supported_carrier_ch_ch2_label(label_lower: str) -> bool:
+    """Return True for EC 1.17 labels that need a non-generic protein carrier."""
+    return any(
+        all(_label_has_term(label_lower, term) for term in family)
+        for family in CARRIER_CH_CH2_LABEL_FAMILIES
+    )
+
+
+def _label_has_term(label_lower: str, term: str) -> bool:
+    """Match a chemical label term without matching it inside longer names."""
+    return (
+        re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", label_lower)
+        is not None
+    )
+
+
+def _has_oxidized_to_reduced_carrier(reaction: Reaction) -> bool:
+    """Return True for explicit oxidized-to-reduced ferredoxin/azurin carriers."""
+    return (
+        _has_oxidized_carrier(reaction.left_participants)
+        and _has_reduced_carrier(reaction.right_participants)
+    ) or _label_has_oxidized_to_reduced_carrier(reaction.label)
+
+
+def _label_has_oxidized_to_reduced_carrier(label: str | None) -> bool:
+    """Return True when the label has oxidized carrier on the left and reduced on the right."""
+    if not label or "=" not in label:
+        return False
+    left_label, right_label = label.lower().split("=", maxsplit=1)
+    return _text_has_stateful_carrier(
+        left_label, "oxidized"
+    ) and _text_has_stateful_carrier(right_label, "reduced")
+
+
+def _text_has_stateful_carrier(text: str, state: str) -> bool:
+    return state in text and (
+        "ferredoxin" in text or "azurin" in text or "[4fe-4s]" in text
+    )
+
+
+def _has_oxidized_carrier(participants: list[Participant]) -> bool:
+    return any(
+        participant.chebi_id in OXIDIZED_IRON_SULFUR_CHEBIS
+        or _name_has_stateful_carrier(participant, "oxidized")
+        for participant in participants
+    )
+
+
+def _has_reduced_carrier(participants: list[Participant]) -> bool:
+    return any(
+        participant.chebi_id in REDUCED_IRON_SULFUR_CHEBIS
+        or _name_has_stateful_carrier(participant, "reduced")
+        for participant in participants
+    )
+
+
+def _name_has_stateful_carrier(participant: Participant, state: str) -> bool:
+    name = (participant.name or "").lower()
+    return _text_has_stateful_carrier(name, state)

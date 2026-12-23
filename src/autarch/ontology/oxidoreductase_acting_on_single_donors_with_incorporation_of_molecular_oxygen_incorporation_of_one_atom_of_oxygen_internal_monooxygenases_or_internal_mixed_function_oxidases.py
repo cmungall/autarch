@@ -82,7 +82,7 @@ class OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorp
         CHEBI_PHOSPHATE,
         CHEBI_DIPHOSPHATE,
     }
-    AMIDE_PATTERN = Chem.MolFromSmarts("[CX3](=[OX1])[NX3]")
+    AMIDE_PATTERN = Chem.MolFromSmarts("[CX3](=[OX1])[#7]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for internal monooxygenase chemistry."""

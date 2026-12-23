@@ -79,18 +79,26 @@ def is_glucose_like(participant: Participant) -> bool:
     return count_pattern(participant, RING_OXYGEN_PATTERN) >= 1
 
 
-def is_inositol_phosphate_like(participant: Participant) -> bool:
-    """Return True for soluble inositol phosphates."""
+def is_inositol_like(participant: Participant) -> bool:
+    """Return True for soluble myo-inositol-like cyclohexane polyols."""
     mol = participant.get_mol()
     if mol is None or participant.is_thioester():
         return False
     if carbon_count(participant) != 6 or oxygen_count(participant) < 6:
         return False
-    if phosphate_count(participant) < 1:
-        return False
     if nitrogen_count(participant) > 0 or sulfur_count(participant) > 0:
         return False
-    return mol.GetRingInfo().NumRings() >= 1
+    for ring in mol.GetRingInfo().AtomRings():
+        if len(ring) != 6:
+            continue
+        if all(mol.GetAtomWithIdx(atom_index).GetAtomicNum() == 6 for atom_index in ring):
+            return True
+    return False
+
+
+def is_inositol_phosphate_like(participant: Participant) -> bool:
+    """Return True for soluble inositol phosphates."""
+    return is_inositol_like(participant) and phosphate_count(participant) >= 1
 
 
 def is_glycerophospholipid_like(participant: Participant) -> bool:

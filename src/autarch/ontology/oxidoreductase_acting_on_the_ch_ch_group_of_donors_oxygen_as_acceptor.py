@@ -3,6 +3,8 @@
 Catalysis of an oxidation-reduction (redox) reaction in which a CH-CH group acts as hydrogen or electron donor and reduces oxygen.
 """
 
+from collections import Counter
+
 from rdkit import Chem
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
@@ -93,7 +95,9 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsOxygenAsAcceptor(Oxidoreductase)
                 explanation="External nicotinamide or flavin cofactors indicate a different CH-CH oxidoreductase branch",
             )
 
-        if not any(participant.chebi_id == CHEBI_O2 for participant in left_participants):
+        if not any(
+            participant.chebi_id == CHEBI_O2 for participant in left_participants
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="No dioxygen acceptor in this reaction orientation",
@@ -122,6 +126,8 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsOxygenAsAcceptor(Oxidoreductase)
             right_participants,
             self.RIGHT_SPECTATOR_CHEBIS,
         )
+        left_organics = self._collapse_repeated_organics(left_organics)
+        right_organics = self._collapse_repeated_organics(right_organics)
         if len(left_organics) != 1 or not right_organics:
             return ClassificationResult(
                 is_member=False,
@@ -134,8 +140,12 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsOxygenAsAcceptor(Oxidoreductase)
                 explanation="Organic products gain oxygen overall, which is more consistent with oxygenase chemistry",
             )
 
-        if self._count_unsaturated_cc_bonds(right_organics) <= self._count_unsaturated_cc_bonds(
+        if self._count_unsaturated_cc_bonds(
+            right_organics
+        ) <= self._count_unsaturated_cc_bonds(
             left_organics
+        ) and not self._has_repeated_dehydrogenation_signature(
+            left_organics, right_organics
         ):
             return ClassificationResult(
                 is_member=False,
@@ -154,9 +164,12 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsOxygenAsAcceptor(Oxidoreductase)
     ) -> bool:
         reduced_chebis = {CHEBI_FERREDOXIN_REDUCED, CHEBI_IRON_II}
         oxidized_chebis = {CHEBI_FERREDOXIN_OXIDIZED, CHEBI_IRON_III}
-        has_reduced = any(participant.chebi_id in reduced_chebis for participant in left_participants)
+        has_reduced = any(
+            participant.chebi_id in reduced_chebis for participant in left_participants
+        )
         has_oxidized = any(
-            participant.chebi_id in oxidized_chebis for participant in right_participants
+            participant.chebi_id in oxidized_chebis
+            for participant in right_participants
         )
         return has_reduced and has_oxidized
 
@@ -177,6 +190,26 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsOxygenAsAcceptor(Oxidoreductase)
         return organics
 
     @staticmethod
+    def _collapse_repeated_organics(
+        participants: list[Participant],
+    ) -> list[Participant]:
+        """Merge duplicated organic participants into a stoichiometric count."""
+        collapsed: list[Participant] = []
+        for participant in participants:
+            for index, existing in enumerate(collapsed):
+                if (
+                    existing.location == participant.location
+                    and existing.is_same_molecule(participant)
+                ):
+                    collapsed[index] = existing.model_copy(
+                        update={"count": existing.count + participant.count}
+                    )
+                    break
+            else:
+                collapsed.append(participant)
+        return collapsed
+
+    @staticmethod
     def _total_oxygen(participants: list[Participant]) -> int:
         total = 0
         for participant in participants:
@@ -186,6 +219,54 @@ class OxidoreductaseActingOnTheCHCHGroupOfDonorsOxygenAsAcceptor(Oxidoreductase)
             oxygen_atoms = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
             total += oxygen_atoms * max(participant.count, 1)
         return total
+
+    def _has_repeated_dehydrogenation_signature(
+        self,
+        left_organics: list[Participant],
+        right_organics: list[Participant],
+    ) -> bool:
+        """Recognize repeated same-scaffold dehydrogenation where C=C counts are stable."""
+        return (
+            len(left_organics) == 1
+            and len(right_organics) == 1
+            and max(left_organics[0].count, right_organics[0].count) > 1
+            and self._nitrogen_count(left_organics[0]) >= 4
+            and self._nitrogen_count(right_organics[0]) >= 4
+            and self._heavy_atom_inventory(left_organics)
+            == self._heavy_atom_inventory(right_organics)
+            and self._total_hydrogen(right_organics)
+            < self._total_hydrogen(left_organics)
+        )
+
+    @staticmethod
+    def _heavy_atom_inventory(participants: list[Participant]) -> Counter[int]:
+        inventory: Counter[int] = Counter()
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is None:
+                continue
+            for atom in mol.GetAtoms():
+                if atom.GetAtomicNum() != 1:
+                    inventory[atom.GetAtomicNum()] += max(participant.count, 1)
+        return inventory
+
+    @staticmethod
+    def _total_hydrogen(participants: list[Participant]) -> int:
+        total = 0
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is None:
+                continue
+            hydrogens = sum(atom.GetTotalNumHs() for atom in mol.GetAtoms())
+            total += hydrogens * max(participant.count, 1)
+        return total
+
+    @staticmethod
+    def _nitrogen_count(participant: Participant) -> int:
+        mol = participant.get_mol()
+        if mol is None:
+            return 0
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
 
     @staticmethod
     def _count_unsaturated_cc_bonds(participants: list[Participant]) -> int:

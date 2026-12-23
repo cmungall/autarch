@@ -4,26 +4,31 @@ Catalysis of the hydrolysis of any carbon-phosphorus bond.
 These reactions cleave C-P bonds (phosphonate bonds) using water.
 """
 
-import re
+from rdkit import Chem
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
+from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS, CHEBI_PHOSPHATE
 from autarch.ontology.hydrolase import Hydrolase
-from autarch.ontology.reaction_diff import ReactionDiff
 
 
-# Name patterns indicating C-P bond hydrolysis
-CP_NAME_PATTERNS = [
-    "phosphonat",
+# Label patterns indicating true C-P phosphonate hydrolysis when structure is unavailable.
+# Avoid the broad "phosphonato" ChEBI stem: phosphate esters are named that way too.
+CP_LABEL_PATTERNS = [
     "phosphonoacetaldehyde",
     "phosphonoacetate",
-    "phosphonopyruvat",
+    "phosphonopyruvate",
     "carbon-phosphorus",
     "c-p bond",
-    "c-p lyase",  # sometimes misnamed but related
     "phosphonoformate",
     "phosphonomethyl",
     "aminoethylphosphonate",
 ]
+
+PHOSPHATE_PRODUCT_IDS = {
+    CHEBI_PHOSPHATE,
+    "CHEBI:16838",  # RHEA orthophosphate frequently appears as polyphosphate
+    "CHEBI:18367",
+}
 
 
 class HydrolaseActingOnCarbonPhosphorusBonds(Hydrolase):
@@ -47,9 +52,9 @@ class HydrolaseActingOnCarbonPhosphorusBonds(Hydrolase):
 
         Strategy:
         1. Must be a hydrolase (water-mediated bond cleavage)
-        2. Check reaction/participant names for phosphonate patterns
-        3. Check for phosphorus in reactants (C-P bond substrates)
-        4. Look for phosphate product (P released from C-P cleavage)
+        2. Substrate must contain a direct C-P bond
+        3. Products must include phosphate and have fewer direct C-P bonds
+        4. Fall back to narrow phosphono labels only when structure is unavailable
         """
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
@@ -58,54 +63,110 @@ class HydrolaseActingOnCarbonPhosphorusBonds(Hydrolase):
                 explanation=f"Not a hydrolase reaction: {parent_result.explanation}",
             )
 
-        # Check names for C-P bond patterns
-        has_cp_name = False
-        matched_name = ""
-        all_names = []
-        for p in reaction.left_participants + reaction.right_participants:
-            if p.name:
-                all_names.append(p.name.lower())
+        structural_result = self._check_structural_cp_hydrolysis(
+            reaction.left_participants,
+            reaction.right_participants,
+        )
+        if structural_result is not None:
+            return structural_result
 
-        for name in all_names:
-            for pattern in CP_NAME_PATTERNS:
-                if re.search(pattern, name):
-                    has_cp_name = True
-                    matched_name = name
-                    break
-            if has_cp_name:
-                break
-
-        # Strong name-based evidence
-        if has_cp_name:
+        substrate_label = (reaction.label.split("=")[0] if reaction.label else "").lower()
+        matched_label = next(
+            (pattern for pattern in CP_LABEL_PATTERNS if pattern in substrate_label),
+            None,
+        )
+        if matched_label and self._has_phosphate_product(reaction.right_participants):
             return ClassificationResult(
                 is_member=True,
-                explanation=f"C-P bond hydrolysis: phosphonate pattern in '{matched_name}'",
+                explanation=f"C-P bond hydrolysis: narrow phosphono label '{matched_label}'",
             )
-
-        # Structural check: phosphorus in reactants with phosphate product
-        diff = ReactionDiff(reaction)
-        has_phosphorus = "P" in diff.reactant_elements
-        has_carbon = "C" in diff.reactant_elements
-
-        if has_phosphorus and has_carbon:
-            has_phosphate_product = any(
-                p.chebi_id == "CHEBI:43474"
-                or (p.name and "phosphate" in p.name.lower() and "phosphonat" not in p.name.lower())
-                for p in reaction.right_participants
-            )
-            # Look for phosphonate in reactants specifically
-            has_phosphonate_reactant = any(
-                p.name and "phosphonat" in p.name.lower()
-                for p in reaction.left_participants
-            )
-
-            if has_phosphonate_reactant and has_phosphate_product:
-                return ClassificationResult(
-                    is_member=True,
-                    explanation="C-P bond hydrolysis: phosphonate substrate yields phosphate",
-                )
 
         return ClassificationResult(
             is_member=False,
             explanation="No evidence of C-P bond hydrolysis",
+        )
+
+    @classmethod
+    def _check_structural_cp_hydrolysis(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> ClassificationResult | None:
+        """Recognize hydrolysis that removes a direct carbon-phosphorus bond."""
+        structural_participants = [
+            participant
+            for participant in left_participants + right_participants
+            if participant.get_mol() is not None
+        ]
+        if not structural_participants:
+            return None
+
+        if not any(participant.chebi_id == CHEBI_H2O for participant in left_participants):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Structural C-P hydrolase rule requires water",
+            )
+
+        if not cls._has_phosphate_product(right_participants):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Structural C-P hydrolase rule requires phosphate release",
+            )
+
+        ignored_ids = {CHEBI_H2O, CHEBI_H_PLUS} | PHOSPHATE_PRODUCT_IDS
+        left_cp_bonds = cls._direct_cp_bond_count(
+            [
+                participant
+                for participant in left_participants
+                if participant.chebi_id not in ignored_ids
+            ]
+        )
+        right_cp_bonds = cls._direct_cp_bond_count(
+            [
+                participant
+                for participant in right_participants
+                if participant.chebi_id not in ignored_ids
+            ]
+        )
+
+        if left_cp_bonds > 0 and right_cp_bonds < left_cp_bonds:
+            return ClassificationResult(
+                is_member=True,
+                explanation="C-P bond hydrolysis: direct carbon-phosphorus bond is cleaved",
+            )
+
+        return ClassificationResult(
+            is_member=False,
+            explanation="No direct carbon-phosphorus bond is hydrolyzed",
+        )
+
+    @classmethod
+    def _direct_cp_bond_count(cls, participants: list[Participant]) -> int:
+        total = 0
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is None:
+                continue
+            total += cls._direct_cp_bond_count_in_mol(mol) * max(participant.count, 1)
+        return total
+
+    @staticmethod
+    def _direct_cp_bond_count_in_mol(mol: Chem.Mol) -> int:
+        return sum(
+            1
+            for bond in mol.GetBonds()
+            if {bond.GetBeginAtom().GetAtomicNum(), bond.GetEndAtom().GetAtomicNum()}
+            == {6, 15}
+        )
+
+    @staticmethod
+    def _has_phosphate_product(participants: list[Participant]) -> bool:
+        return any(
+            participant.chebi_id in PHOSPHATE_PRODUCT_IDS
+            or (
+                participant.name is not None
+                and "phosphate" in participant.name.lower()
+                and "phosphonat" not in participant.name.lower()
+            )
+            for participant in participants
         )

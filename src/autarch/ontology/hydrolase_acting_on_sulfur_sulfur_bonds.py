@@ -8,7 +8,6 @@ import re
 
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.ontology.hydrolase import Hydrolase
-from autarch.ontology.reaction_diff import ReactionDiff
 
 
 # Name patterns indicating S-S bond hydrolysis
@@ -41,8 +40,6 @@ class HydrolaseActingOnSulfurSulfurBonds(Hydrolase):
         Strategy:
         1. Must be a hydrolase (water-mediated bond cleavage)
         2. Check reaction/participant names for S-S bond patterns
-        3. Check for sulfur in both reactants and products
-        4. Look for multiple sulfur species in products (from S-S cleavage)
         """
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
@@ -74,23 +71,6 @@ class HydrolaseActingOnSulfurSulfurBonds(Hydrolase):
                 is_member=True,
                 explanation=f"S-S bond hydrolysis: pattern in '{matched_name}'",
             )
-
-        # Structural: sulfur in reactants, multiple sulfur species in products
-        diff = ReactionDiff(reaction)
-        has_sulfur_reactant = "S" in diff.reactant_elements
-        has_sulfur_product = "S" in diff.product_elements
-
-        if has_sulfur_reactant and has_sulfur_product:
-            # Count sulfur-containing products (excluding water/H+)
-            sulfur_products = [
-                p for p in reaction.right_participants
-                if p.name and "sulf" in p.name.lower()
-            ]
-            if len(sulfur_products) >= 2:
-                return ClassificationResult(
-                    is_member=True,
-                    explanation="S-S bond hydrolysis: multiple sulfur species in products",
-                )
 
         return ClassificationResult(
             is_member=False,

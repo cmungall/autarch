@@ -82,6 +82,59 @@ def test_ec_171_positive_nad_linked_nitrogenous_redox() -> None:
     assert "nad" in result.explanation.lower()
 
 
+def test_ec_171_positive_nitrile_forming_redox() -> None:
+    cls = OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "NC1=NC2=C(C(=O)N1)C(C[NH3+])=CN2",
+                "name": "7-aminomethyl-7-carbaguanine",
+            },
+            {"chebi_id": CHEBI_NADP_PLUS, "name": "NADP(+)", "count": 2},
+        ],
+        right=[
+            {
+                "smiles": "N#CC1=CNC2=C1C(=O)NC(N)=N2",
+                "name": "7-cyano-7-deazaguanine",
+            },
+            {"chebi_id": CHEBI_NADPH, "name": "NADPH", "count": 2},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 3},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "nitrile" in result.explanation.lower()
+
+
+def test_ec_171_positive_ammonium_nucleotide_redox() -> None:
+    cls = OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "O=C1NC=NC2=C1N=CN2[C@@H]1O[C@H](COP(=O)([O-])[O-])[C@@H](O)[C@H]1O",
+                "name": "IMP",
+            },
+            {"chebi_id": CHEBI_NH4, "smiles": "[H][N+]([H])([H])[H]", "name": "ammonium"},
+            {"chebi_id": CHEBI_NADP_PLUS, "name": "NADP(+)"},
+        ],
+        right=[
+            {
+                "smiles": "NC1=NC2=C(N=CN2[C@@H]2O[C@H](COP(=O)([O-])[O-])[C@@H](O)[C@H]2O)C(=O)N1",
+                "name": "GMP",
+            },
+            {"chebi_id": CHEBI_NADPH, "name": "NADPH"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 2},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "ammonium" in result.explanation.lower()
+
+
 def test_ec_171_rejects_ch_nh_redox() -> None:
     cls = OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcceptor()
     reaction = _reaction(

@@ -28,6 +28,8 @@ from autarch.molecules import (
 from autarch.moiety import is_aldehyde, is_carboxylic_acid, is_ketone
 from autarch.ontology.transferase import Transferase
 
+CHEBI_POLYPHOSPHATE = "CHEBI:16838"
+
 
 class AcyltransferaseAcylGroupsConvertedIntoAlkylOnTransfer(Transferase):
     """acyltransferase acyl groups converted into alkyl on transfer.
@@ -43,6 +45,7 @@ class AcyltransferaseAcylGroupsConvertedIntoAlkylOnTransfer(Transferase):
         "[CX3](=[OX1])[OX2][PX4](=[OX1])([OX2,OX1-])[OX2,OX1-]"
     )
     AMIDE_PATTERN = Chem.MolFromSmarts("[NX3][CX3](=[OX1])")
+    CARBOXYLATE_PATTERN = Chem.MolFromSmarts("[CX3](=[OX1])[O;H1,-]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for C-C acyl transfer with carrier release."""
@@ -50,6 +53,26 @@ class AcyltransferaseAcylGroupsConvertedIntoAlkylOnTransfer(Transferase):
             return ClassificationResult(
                 is_member=False,
                 explanation="Transport reaction - not acyl transfer",
+            )
+
+        atp_citrate_forward = self._check_atp_citrate_synthase_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+        )
+        if atp_citrate_forward:
+            return ClassificationResult(
+                is_member=True,
+                explanation="Acyltransferase: ATP-citrate synthase couples acetyl-CoA condensation with ADP phosphate phosphorylation",
+            )
+
+        atp_citrate_reverse = self._check_atp_citrate_synthase_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+        )
+        if atp_citrate_reverse:
+            return ClassificationResult(
+                is_member=True,
+                explanation="Acyltransferase: ATP-citrate synthase couples acetyl-CoA condensation with ADP phosphate phosphorylation (reverse reaction orientation)",
             )
 
         chebis = {
@@ -101,6 +124,15 @@ class AcyltransferaseAcylGroupsConvertedIntoAlkylOnTransfer(Transferase):
         left_participants: list[Participant],
         right_participants: list[Participant],
     ) -> ClassificationResult:
+        if self._is_sulfur_oxyanion_acyl_phosphate_transfer(
+            left_participants,
+            right_participants,
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Acyltransferase: acyl phosphate transfers to a sulfur oxyanion with phosphate release",
+            )
+
         if not any(participant.chebi_id == CHEBI_H2O for participant in left_participants):
             return ClassificationResult(
                 is_member=False,
@@ -167,8 +199,106 @@ class AcyltransferaseAcylGroupsConvertedIntoAlkylOnTransfer(Transferase):
             explanation="Acyltransferase: an activated acyl donor undergoes condensation with a carbonyl acceptor, converting the transferred acyl unit into alkyl on transfer",
         )
 
+    def _check_atp_citrate_synthase_direction(
+        self,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        left_ids = {
+            participant.chebi_id
+            for participant in left_participants
+            if participant.chebi_id
+        }
+        right_ids = {
+            participant.chebi_id
+            for participant in right_participants
+            if participant.chebi_id
+        }
+        if CHEBI_ADP not in left_ids or CHEBI_ATP not in right_ids:
+            return False
+        if not ({CHEBI_PHOSPHATE, CHEBI_POLYPHOSPHATE} & left_ids):
+            return False
+        return (
+            any(
+                self._is_activated_acyl_donor(participant)
+                for participant in left_participants
+            )
+            and any(
+                self._is_oxaloacetate_like(participant)
+                for participant in left_participants
+            )
+            and self._has_carrier_release(right_participants)
+            and any(
+                self._is_citrate_like(participant)
+                for participant in right_participants
+            )
+        )
+
     def _is_activated_acyl_donor(self, participant: Participant) -> bool:
         return participant.is_thioester() or self._matches(participant, self.ACYL_PHOSPHATE_PATTERN)
+
+    def _is_oxaloacetate_like(self, participant: Participant) -> bool:
+        return (
+            self._carbon_count(participant) == 4
+            and self._carboxylate_count(participant) >= 2
+            and bool(
+                participant.smiles
+                and is_ketone(participant.smiles, participant.chebi_id)
+            )
+        )
+
+    def _is_citrate_like(self, participant: Participant) -> bool:
+        return (
+            self._carbon_count(participant) == 6
+            and self._carboxylate_count(participant) >= 3
+            and not participant.is_thioester()
+        )
+
+    def _is_sulfur_oxyanion_acyl_phosphate_transfer(
+        self,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        left = [
+            participant
+            for participant in left_participants
+            if participant.chebi_id != CHEBI_H_PLUS
+        ]
+        right = [
+            participant
+            for participant in right_participants
+            if participant.chebi_id != CHEBI_H_PLUS
+        ]
+        return (
+            any(
+                self._matches(participant, self.ACYL_PHOSPHATE_PATTERN)
+                for participant in left
+            )
+            and any(self._is_sulfur_oxyanion_acceptor(participant) for participant in left)
+            and any(
+                participant.chebi_id in {CHEBI_PHOSPHATE, CHEBI_POLYPHOSPHATE}
+                for participant in right
+            )
+            and any(self._is_sulfur_aldehyde_product(participant) for participant in right)
+        )
+
+    @staticmethod
+    def _is_sulfur_oxyanion_acceptor(participant: Participant) -> bool:
+        mol = participant.get_mol()
+        if mol is None:
+            return False
+        return any(atom.GetAtomicNum() == 16 for atom in mol.GetAtoms()) and not any(
+            atom.GetAtomicNum() == 6 for atom in mol.GetAtoms()
+        )
+
+    @staticmethod
+    def _is_sulfur_aldehyde_product(participant: Participant) -> bool:
+        mol = participant.get_mol()
+        if mol is None or not participant.smiles:
+            return False
+        return is_aldehyde(participant.smiles, participant.chebi_id) and any(
+            atom.GetAtomicNum() == 16 for atom in mol.GetAtoms()
+        )
 
     def _is_condensation_acceptor(self, participant: Participant) -> bool:
         if participant.is_thioester():
@@ -195,6 +325,12 @@ class AcyltransferaseAcylGroupsConvertedIntoAlkylOnTransfer(Transferase):
         if mol is None:
             return 0
         return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+
+    def _carboxylate_count(self, participant: Participant) -> int:
+        mol = participant.get_mol()
+        if mol is None or self.CARBOXYLATE_PATTERN is None:
+            return 0
+        return len(mol.GetSubstructMatches(self.CARBOXYLATE_PATTERN))
 
     @staticmethod
     def _has_carrier_release(participants: list[Participant]) -> bool:

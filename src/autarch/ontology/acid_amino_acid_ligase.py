@@ -137,16 +137,31 @@ class AcidAminoAcidLigase(Ligase):
             )
 
         amino_acid_substrates = [
-            participant for participant in left_reactive if self._is_amino_acid_like(participant)
+            participant
+            for participant in left_reactive
+            if self._is_amino_acid_like(participant)
         ]
         if not amino_acid_substrates:
+            if self._has_nucleotide_sugar_peptide_ligation_context(
+                left_reactive,
+                right_reactive,
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation=(
+                        "Acid-amino acid ligase: triphosphate-coupled ligation "
+                        "of a nucleotide-sugar carboxylate to a peptide amine"
+                    ),
+                )
             return ClassificationResult(
                 is_member=False,
                 explanation="No amino-acid-like substrate detected",
             )
 
         acid_substrates = [
-            participant for participant in left_reactive if participant.is_carboxylic_acid()
+            participant
+            for participant in left_reactive
+            if participant.is_carboxylic_acid()
         ]
         if not acid_substrates:
             return ClassificationResult(
@@ -191,9 +206,13 @@ class AcidAminoAcidLigase(Ligase):
         right_participants: list[Participant],
     ) -> bool:
         """Check for ATP-or-similar triphosphate consumption."""
-        has_ntp = any(participant.chebi_id in cls.NTP_REACTANTS for participant in left_participants)
+        has_ntp = any(
+            participant.chebi_id in cls.NTP_REACTANTS
+            for participant in left_participants
+        )
         has_spent_nucleotide = any(
-            participant.chebi_id in cls.SPENT_NUCLEOTIDES for participant in right_participants
+            participant.chebi_id in cls.SPENT_NUCLEOTIDES
+            for participant in right_participants
         )
         has_phosphate_product = any(
             participant.chebi_id in {CHEBI_PHOSPHATE, CHEBI_DIPHOSPHATE, "CHEBI:16838"}
@@ -209,14 +228,18 @@ class AcidAminoAcidLigase(Ligase):
             mol = participant.get_mol()
             if mol is None or cls.AMIDE_PATTERN is None:
                 continue
-            total += len(mol.GetSubstructMatches(cls.AMIDE_PATTERN)) * max(participant.count, 1)
+            total += len(mol.GetSubstructMatches(cls.AMIDE_PATTERN)) * max(
+                participant.count, 1
+            )
         return total
 
     @classmethod
     def _contains_amide(cls, participant: Participant) -> bool:
         """Check whether the product contains an amide linkage."""
         mol = participant.get_mol()
-        return bool(mol and cls.AMIDE_PATTERN and mol.HasSubstructMatch(cls.AMIDE_PATTERN))
+        return bool(
+            mol and cls.AMIDE_PATTERN and mol.HasSubstructMatch(cls.AMIDE_PATTERN)
+        )
 
     @classmethod
     def _is_amino_acid_like(cls, participant: Participant) -> bool:
@@ -255,5 +278,71 @@ class AcidAminoAcidLigase(Ligase):
             return False
         carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
         oxygen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
-        phosphorus_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15)
+        phosphorus_count = sum(
+            1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15
+        )
         return carbon_count < 12 and not (oxygen_count >= 4 and phosphorus_count == 0)
+
+    @classmethod
+    def _has_nucleotide_sugar_peptide_ligation_context(
+        cls,
+        left_reactive: list[Participant],
+        right_reactive: list[Participant],
+    ) -> bool:
+        """Recognize peptidoglycan nucleotide-sugar acid plus peptide ligations."""
+        if not any(
+            cls._is_nucleotide_sugar_carboxylate(participant)
+            for participant in left_reactive
+        ):
+            return False
+        if not any(
+            cls._is_free_amine_peptide_acceptor(participant)
+            for participant in left_reactive
+        ):
+            return False
+        if not any(
+            cls._is_nucleotide_sugar_carboxylate(participant)
+            for participant in right_reactive
+        ):
+            return False
+        return cls._amide_bond_count(right_reactive) > cls._amide_bond_count(
+            left_reactive
+        )
+
+    @staticmethod
+    def _is_nucleotide_sugar_carboxylate(participant: Participant) -> bool:
+        """Check for large nucleotide-sugar carboxylates such as UDP-muramates."""
+        mol = participant.get_mol()
+        if mol is None or not participant.is_carboxylic_acid():
+            return False
+        carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+        nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+        oxygen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
+        phosphorus_count = sum(
+            1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15
+        )
+        return (
+            carbon_count >= 15
+            and nitrogen_count >= 2
+            and oxygen_count >= 10
+            and phosphorus_count >= 2
+        )
+
+    @classmethod
+    def _is_free_amine_peptide_acceptor(cls, participant: Participant) -> bool:
+        """Check for a peptide acceptor with a free amine and carboxylate."""
+        mol = participant.get_mol()
+        if mol is None or cls.FREE_AMINE_PATTERN is None:
+            return False
+        if not participant.is_carboxylic_acid():
+            return False
+        if not mol.HasSubstructMatch(cls.FREE_AMINE_PATTERN):
+            return False
+        carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+        phosphorus_count = sum(
+            1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15
+        )
+        amide_count = cls._amide_bond_count([participant])
+        return (
+            phosphorus_count == 0 and 8 <= carbon_count <= 25 and 2 <= amide_count <= 6
+        )

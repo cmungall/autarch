@@ -33,6 +33,8 @@ CHEBI_FERREDOXIN_OXIDIZED = "CHEBI:33737"
 CHEBI_FERREDOXIN_REDUCED = "CHEBI:33738"
 CHEBI_IRON_II = "CHEBI:29033"
 CHEBI_IRON_III = "CHEBI:29034"
+CHEBI_NITRIC_OXIDE = "CHEBI:16480"
+CHEBI_NITRATE = "CHEBI:17632"
 
 
 class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfTwoAtomsOfOxygenIntoOneDonor(
@@ -144,6 +146,15 @@ class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularO
                 explanation="Reduced iron-sulfur protein chemistry indicates a different oxygenase branch",
             )
 
+        if self._has_nitric_oxide_dioxygenase_branch(left_participants, right_participants):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Nitric oxide dioxygenase: NAD(P)H-linked incorporation of "
+                    "molecular oxygen into nitric oxide to form nitrate"
+                ),
+            )
+
         left_organic = [
             participant
             for participant in left_participants
@@ -209,6 +220,36 @@ class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularO
         has_reduced = any(participant.chebi_id in reduced_chebis for participant in left_participants)
         has_oxidized = any(participant.chebi_id in oxidized_chebis for participant in right_participants)
         return has_reduced and has_oxidized
+
+    @classmethod
+    def _has_nitric_oxide_dioxygenase_branch(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        """Check for the inorganic nitric-oxide-to-nitrate dioxygenase branch."""
+        left_allowed = cls.NAD_REDUCED_CHEBIS | {
+            CHEBI_NITRIC_OXIDE,
+            CHEBI_O2,
+            CHEBI_H_PLUS,
+        }
+        right_allowed = cls.NAD_OXIDIZED_CHEBIS | {CHEBI_NITRATE, CHEBI_H_PLUS}
+        return (
+            cls._count_chebi(left_participants, CHEBI_NITRIC_OXIDE) == 2
+            and cls._count_chebi(left_participants, CHEBI_O2) == 2
+            and cls._count_chebi(right_participants, CHEBI_NITRATE) == 2
+            and all(participant.chebi_id in left_allowed for participant in left_participants)
+            and all(participant.chebi_id in right_allowed for participant in right_participants)
+        )
+
+    @staticmethod
+    def _count_chebi(participants: list[Participant], chebi_id: str) -> int:
+        """Return the stoichiometric count for a ChEBI identifier."""
+        return sum(
+            participant.count or 1
+            for participant in participants
+            if participant.chebi_id == chebi_id
+        )
 
     @staticmethod
     def _has_carbon(participant: Participant) -> bool:

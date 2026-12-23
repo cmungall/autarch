@@ -28,7 +28,6 @@ class DAminoacylTRNADeacylase(ReactionClass):
         "CHEBI:188448": "CHEBI:57981",
         "CHEBI:188450": "CHEBI:57719",
         "CHEBI:188449": "CHEBI:29990",
-        "CHEBI:78522": "CHEBI:57305",
     }
     FREE_TO_CHARGED = {value: key for key, value in CHARGED_TO_FREE.items()}
 

@@ -1,11 +1,11 @@
 """metal cation:monoatomic cation antiporter activity."""
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.antiporter_activity import AntiporterActivity
 from autarch.ontology.transport_utils import (
     coupled_transported_pairs,
     is_inorganic_cation,
-    is_transition_metal_ion,
+    is_metal_ion,
 )
 
 
@@ -20,12 +20,13 @@ class MetalCationMonoatomicCationAntiporterActivity(AntiporterActivity):
             return parent_result
 
         transported = coupled_transported_pairs(reaction)
-        has_metal_cation = any(is_transition_metal_ion(left_participant) for left_participant, _ in transported)
-        has_other_cation = any(
-            is_inorganic_cation(left_participant) and not is_transition_metal_ion(left_participant)
+        cation_keys = {
+            _participant_key(left_participant)
             for left_participant, _ in transported
-        )
-        if not (has_metal_cation and has_other_cation):
+            if is_inorganic_cation(left_participant)
+        }
+        has_metal_cation = any(is_metal_ion(left_participant) for left_participant, _ in transported)
+        if not (has_metal_cation and len(cation_keys) >= 2):
             return ClassificationResult(
                 is_member=False,
                 explanation="No metal-cation/monoatomic-cation antiport detected",
@@ -35,3 +36,8 @@ class MetalCationMonoatomicCationAntiporterActivity(AntiporterActivity):
             is_member=True,
             explanation="Metal cation:monoatomic cation antiporter activity",
         )
+
+
+def _participant_key(participant: Participant) -> str:
+    """Return a stable participant identity for distinct transported cations."""
+    return participant.chebi_id or participant.smiles or participant.name or "unknown"

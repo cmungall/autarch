@@ -30,11 +30,28 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
                 explanation="Transport reaction - not phosphorus-anhydride hydrolysis",
             )
 
-        forward = self._check_direction(reaction.left_participants, reaction.right_participants)
+        if self._has_generic_polyphosphate_chain_hydrolysis_label(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Hydrolase acting on a phosphorus-containing acid anhydride: "
+                    "generic polyphosphate chain hydrolysis to phosphate"
+                ),
+            )
+
+        forward = self._check_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+            reaction.label,
+        )
         if forward.is_member:
             return forward
 
-        reverse = self._check_direction(reaction.right_participants, reaction.left_participants)
+        reverse = self._check_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+            reaction.label,
+        )
         if reverse.is_member:
             return ClassificationResult(
                 is_member=True,
@@ -47,6 +64,7 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
         self,
         left: list[Participant],
         right: list[Participant],
+        label: str,
     ) -> ClassificationResult:
         """Evaluate one hydrolytic direction."""
         if not any(participant.chebi_id == CHEBI_H2O for participant in left):
@@ -55,8 +73,14 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
                 explanation="No water substrate - not hydrolytic phosphorus-anhydride cleavage",
             )
 
-        left_reactive = [participant for participant in left if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}]
-        right_reactive = [participant for participant in right if participant.chebi_id != CHEBI_H_PLUS]
+        left_reactive = [
+            participant
+            for participant in left
+            if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+        ]
+        right_reactive = [
+            participant for participant in right if participant.chebi_id != CHEBI_H_PLUS
+        ]
         if not left_reactive or not right_reactive:
             return ClassificationResult(
                 is_member=False,
@@ -70,7 +94,9 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
                 is_member=False,
                 explanation="No phosphorus-containing acid anhydride detected on the substrate side",
             )
-        if len(left_reactive) > 1 and not all(self._contains_anhydride(participant) for participant in left_reactive):
+        if len(left_reactive) > 1 and not all(
+            self._contains_anhydride(participant) for participant in left_reactive
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="Additional non-anhydride substrates indicate ATP-coupled synthesis or transfer rather than direct anhydride hydrolysis",
@@ -81,12 +107,24 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
                 explanation="Anhydride count does not decrease across the hydrolysis reaction",
             )
 
-        left_p = sum(self._phosphorus_count(participant) for participant in left_reactive)
-        right_p = sum(self._phosphorus_count(participant) for participant in right_reactive)
+        left_p = sum(
+            self._phosphorus_count(participant) for participant in left_reactive
+        )
+        right_p = sum(
+            self._phosphorus_count(participant) for participant in right_reactive
+        )
         if left_p == 0 or left_p != right_p:
             return ClassificationResult(
                 is_member=False,
                 explanation="Phosphorus inventory is inconsistent with hydrolysis of a phosphorus-containing anhydride",
+            )
+        if self._has_nucleotide_base_hydrolysis(label):
+            return ClassificationResult(
+                is_member=False,
+                explanation=(
+                    "Nucleotide base hydrolysis or deamination accompanies the "
+                    "phosphorus-anhydride cleavage"
+                ),
             )
 
         return ClassificationResult(
@@ -99,13 +137,17 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
 
     @classmethod
     def _anhydride_count(cls, participants: list[Participant]) -> int:
-        return cls._pattern_count(participants, cls.PHOSPHORIC_ANHYDRIDE_PATTERN) + cls._pattern_count(
+        return cls._pattern_count(
+            participants, cls.PHOSPHORIC_ANHYDRIDE_PATTERN
+        ) + cls._pattern_count(
             participants,
             cls.ACYL_PHOSPHATE_PATTERN,
         )
 
     @staticmethod
-    def _pattern_count(participants: list[Participant], pattern: Chem.Mol | None) -> int:
+    def _pattern_count(
+        participants: list[Participant], pattern: Chem.Mol | None
+    ) -> int:
         if pattern is None:
             return 0
         total = 0
@@ -125,7 +167,46 @@ class HydrolaseActingOnAcidAnhydridesInPhosphorusContainingAnhydrides(Hydrolase)
 
     @classmethod
     def _contains_anhydride(cls, participant: Participant) -> bool:
-        return cls._pattern_count([participant], cls.PHOSPHORIC_ANHYDRIDE_PATTERN) > 0 or cls._pattern_count(
-            [participant],
-            cls.ACYL_PHOSPHATE_PATTERN,
-        ) > 0
+        return (
+            cls._pattern_count([participant], cls.PHOSPHORIC_ANHYDRIDE_PATTERN) > 0
+            or cls._pattern_count(
+                [participant],
+                cls.ACYL_PHOSPHATE_PATTERN,
+            )
+            > 0
+        )
+
+    @staticmethod
+    def _has_nucleotide_base_hydrolysis(label: str) -> bool:
+        """Return True when NTP hydrolysis also remodels the nucleobase."""
+        text = label.casefold()
+        if not any(marker in text for marker in ("gtp", "dctp", "ctp", "utp", "atp")):
+            return False
+        if "nh4" in text or "ammonium" in text:
+            return True
+        if "gtp" not in text:
+            return False
+        return any(
+            marker in text
+            for marker in (
+                "formate",
+                "formylamino",
+                "pyrimidin",
+                "dihydroneopterin",
+            )
+        )
+
+    @staticmethod
+    def _has_generic_polyphosphate_chain_hydrolysis_label(reaction: Reaction) -> bool:
+        """Recognize generic polyphosphate hydrolysis when no structure is available."""
+        label = (reaction.label or "").casefold()
+        if "=" not in label:
+            return False
+
+        left_label, right_label = label.split("=", maxsplit=1)
+        return (
+            "[phosphate](n+1)" in left_label
+            and "n h2o" in left_label
+            and "(n+1) phosphate" in right_label
+            and "n h(+)" in right_label
+        )

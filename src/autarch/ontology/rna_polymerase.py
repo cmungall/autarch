@@ -2,37 +2,37 @@
 
 RNA polymerases catalyze template-directed RNA synthesis:
     RNA(n) + NTP -> RNA(n+1) + PPi
-    RNA(n) + NDP <=> RNA(n+1) + Pi
 
 This classifier handles polymer reactions using (n) notation because these
 reactions are typically not represented as fully resolved SMILES.
 
 EC numbers covered:
 - 2.7.7.6: DNA-directed RNA polymerase
-- 2.7.7.8: polynucleotide phosphorylase
 - 2.7.7.48: RNA-directed RNA polymerase
 """
 
 from typing import Optional
 
-from autarch.datamodel import ClassificationResult, Reaction, PolymerType
-from autarch.ontology.reaction import ReactionClass
+from autarch.datamodel import ClassificationResult, Participant, Reaction, PolymerType
 from autarch.molecules import (
-    CHEBI_ATP, CHEBI_GTP, CHEBI_CTP, CHEBI_UTP,
-    CHEBI_ADP, CHEBI_GDP, CHEBI_CDP, CHEBI_UDP,
-    CHEBI_PHOSPHATE, CHEBI_DIPHOSPHATE,
+    CHEBI_ATP,
+    CHEBI_CTP,
+    CHEBI_DIPHOSPHATE,
+    CHEBI_GTP,
+    CHEBI_PHOSPHATE,
+    CHEBI_UTP,
 )
+from autarch.ontology.reaction import ReactionClass
+
+CHEBI_RIBONUCLEOSIDE_5_TRIPHOSPHATE = "CHEBI:61557"
 
 # RNA nucleotide phosphates used by RNA polymerases
 RNA_NUCLEOTIDE_CHEBI = {
-    CHEBI_ATP,   # ATP
-    CHEBI_GTP,   # GTP
-    CHEBI_CTP,   # CTP
-    CHEBI_UTP,   # UTP
-    CHEBI_ADP,   # ADP
-    CHEBI_GDP,   # GDP
-    CHEBI_CDP,   # CDP
-    CHEBI_UDP,   # UDP
+    CHEBI_ATP,  # ATP
+    CHEBI_GTP,  # GTP
+    CHEBI_CTP,  # CTP
+    CHEBI_UTP,  # UTP
+    CHEBI_RIBONUCLEOSIDE_5_TRIPHOSPHATE,
 }
 
 
@@ -41,16 +41,15 @@ class RNAPolymerase(ReactionClass):
 
     RNA polymerases synthesize RNA by adding ribonucleotides:
         RNA(n) + NTP -> RNA(n+1) + PPi (diphosphate)
-        RNA(n) + NDP <=> RNA(n+1) + Pi (phosphate)
 
     Key features detected:
     1. RNA polymer on both sides with growth (n -> n+1)
-    2. RNA nucleotide substrate (NTP or NDP)
-    3. Pyrophosphate or phosphate product
+    2. RNA nucleotide triphosphate substrate
+    3. Pyrophosphate product
     """
 
     GO_ID = "GO:0097747"  # RNA polymerase activity
-    EC_NUMBERS = ["2.7.7.6", "2.7.7.8", "2.7.7.48"]
+    EC_NUMBERS = ["2.7.7.6", "2.7.7.48"]
     EC_NUMBER_PREFIX = None  # Don't use prefix matching
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
@@ -58,7 +57,7 @@ class RNAPolymerase(ReactionClass):
 
         Detects:
         - RNA polymer growth (n -> n+1 or n+1 -> n for reverse)
-        - RNA nucleotide triphosphate/diphosphate substrate
+        - RNA nucleotide triphosphate substrate
         - Pyrophosphate/phosphate product
         """
         # Use RHEA label for pattern matching
@@ -70,8 +69,7 @@ class RNAPolymerase(ReactionClass):
 
         if not left_polymer or not right_polymer:
             return ClassificationResult(
-                is_member=False,
-                explanation="No RNA polymer found on both sides"
+                is_member=False, explanation="No RNA polymer found on both sides"
             )
 
         # Check for polymer growth pattern
@@ -87,8 +85,7 @@ class RNAPolymerase(ReactionClass):
 
         if not left_idx or not right_idx:
             return ClassificationResult(
-                is_member=False,
-                explanation="Polymer missing (n) index notation"
+                is_member=False, explanation="Polymer missing (n) index notation"
             )
 
         # Determine growth direction
@@ -103,7 +100,7 @@ class RNAPolymerase(ReactionClass):
         else:
             return ClassificationResult(
                 is_member=False,
-                explanation=f"No polymer growth pattern: {left_idx} vs {right_idx}"
+                explanation=f"No polymer growth pattern: {left_idx} vs {right_idx}",
             )
 
         # Check for nucleotide substrate/product
@@ -111,50 +108,40 @@ class RNAPolymerase(ReactionClass):
         if not has_nucleotide:
             return ClassificationResult(
                 is_member=False,
-                explanation="No RNA nucleotide (NTP/NDP) found"
+                explanation="No RNA nucleotide triphosphate found",
             )
 
         # Check for phosphate/pyrophosphate
         has_phosphate = self._has_phosphate_product(reaction)
         if not has_phosphate:
             return ClassificationResult(
-                is_member=False,
-                explanation="No phosphate/diphosphate product found"
+                is_member=False, explanation="No phosphate/diphosphate product found"
             )
 
-        return ClassificationResult(
-            is_member=True,
-            explanation=explanation
-        )
+        return ClassificationResult(is_member=True, explanation=explanation)
 
     def _find_rna_polymer(self, participants, label_lower: str = ""):
         """Find RNA polymer participant."""
         for p in participants:
             # Check by polymer_type (primary)
-            if p.polymer_type in (
-                PolymerType.RNA,
-                PolymerType.TRNA,
-                PolymerType.MRNA,
-                PolymerType.RRNA,
-            ):
+            if p.polymer_type == PolymerType.RNA:
                 return p
-            # Name-based fallback when polymer_type is missing
-            if p.name and "rna" in p.name.lower():
+            # Name-based fallback when polymer_type is missing. Keep this to
+            # generic RNA, not tRNA/rRNA/mRNA terminal-processing reactions.
+            if p.name and p.name.lower() == "rna":
                 return p
             # Check for polymer with index (n) notation
-            if p.polymer_index and p.name and "rna" in p.name.lower():
+            if p.polymer_index and p.name and p.name.lower() == "rna":
                 return p
 
         # Label-based fallback for RNA reactions
-        if "rna" in label_lower:
+        if label_lower.startswith("rna(") or " rna(" in label_lower:
             for p in participants:
                 if p.polymer_index:
                     return p
         return None
 
-    def _check_polymer_growth(
-        self, left_idx: str, right_idx: str
-    ) -> Optional[str]:
+    def _check_polymer_growth(self, left_idx: str, right_idx: str) -> Optional[str]:
         """Check if polymer grows from left to right.
 
         Returns:
@@ -181,11 +168,8 @@ class RNAPolymerase(ReactionClass):
         return None
 
     def _has_nucleotide(self, reaction: Reaction) -> bool:
-        """Check if reaction has RNA nucleotide substrate (using ChEBI IDs)."""
-        return any(
-            p.chebi_id in RNA_NUCLEOTIDE_CHEBI
-            for p in reaction.left_participants + reaction.right_participants
-        )
+        """Check if reaction has an RNA nucleotide triphosphate substrate."""
+        return any(self._is_rna_nucleotide(p) for p in reaction.all_participants())
 
     def _has_phosphate_product(self, reaction: Reaction) -> bool:
         """Check if reaction has phosphate or pyrophosphate product (using ChEBI IDs)."""
@@ -193,3 +177,13 @@ class RNAPolymerase(ReactionClass):
             p.chebi_id in {CHEBI_PHOSPHATE, CHEBI_DIPHOSPHATE}
             for p in reaction.right_participants + reaction.left_participants
         )
+
+    @staticmethod
+    def _is_rna_nucleotide(participant: Participant) -> bool:
+        if participant.chebi_id in RNA_NUCLEOTIDE_CHEBI:
+            return True
+
+        name = participant.name.lower() if participant.name else ""
+        if "deoxyribonucleoside" in name:
+            return False
+        return "ribonucleoside" in name and "triphosphate" in name

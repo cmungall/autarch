@@ -250,8 +250,7 @@ def test_kinase_dsl_classification():
     assert result.is_member
     assert "phosphoryl transfer" in result.explanation
 
-    # Note: Simplified kinase now accepts ATP hydrolysis as it transfers phosphoryl
-    # This is intentional as many kinases can also hydrolyze ATP
+    # ATP hydrolysis releases free phosphate instead of phosphorylating an acceptor.
     atp_hydrolysis = Reaction(
         left_participants=[
             Participant(chebi_id="CHEBI:30616", name="ATP"),
@@ -264,9 +263,8 @@ def test_kinase_dsl_classification():
     )
 
     result = kinase.check_membership(atp_hydrolysis)
-    # Simplified kinase accepts this as phosphoryl transfer
-    assert result.is_member
-    assert "phosphoryl transfer" in result.explanation.lower()
+    assert not result.is_member
+    assert "not kinase" in result.explanation
 
     # Valid: with H+ production
     kinase_with_proton = Reaction(

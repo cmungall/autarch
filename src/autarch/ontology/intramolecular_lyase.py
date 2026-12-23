@@ -8,7 +8,8 @@ molecule without net bond cleavage.
 Pattern: linear substrate → cyclic product (1→1 transformation)
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
+from autarch.molecules import CHEBI_H_PLUS
 from autarch.ontology.isomerase import Isomerase
 
 
@@ -29,13 +30,19 @@ class IntramolecularLyase(Isomerase):
     GO_ID = "GO:0016872"  # intramolecular lyase activity
     EC_NUMBER_PREFIX = "5.5.-.-"
 
-    CYCLASE_LABEL_PATTERNS = [
-        "cycloisomerase", "cyclase",
-        "muconate", "muconolactone",
-        "chorismate", "prephenate",
-        "isopentenyl", "dimethylallyl",
-        "copalyl", "ent-kaurene",
-        "squalene-hopene",
+    SUPPORTED_FAMILY_MARKERS = [
+        ("glucose 6-phosphate", "myo-inositol"),
+        ("dihydro", "cis,cis-muconate"),
+        ("dichloro", "dichloromuconate"),
+        ("muconolactone", "cis,cis-muconate"),
+        ("pteridine-2,4,6,7-tetrol", "xanthine-8-carboxylate"),
+        ("pinene oxide", "dienal"),
+        ("geranyl diphosphate", "bornyl diphosphate"),
+        ("geranylgeranyl diphosphate", "copalyl diphosphate"),
+        ("geranylgeranyl diphosphate", "tuberculosinyl diphosphate"),
+        ("geranylgeranyl diphosphate", "kolavenyl diphosphate"),
+        ("geranylgeranyl diphosphate", "halima"),
+        ("cycloeucalenol", "obtusifoliol"),
     ]
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
@@ -45,27 +52,49 @@ class IntramolecularLyase(Isomerase):
         1. Must be 1→1 stoichiometry (isomerization/cyclization)
         2. Look for cyclase/cycloisomerase label patterns
         """
-        # Must be 1→1 (intramolecular rearrangement forming a ring)
-        if len(reaction.left_participants) != 1 or len(reaction.right_participants) != 1:
+        left_core = _core_participants(reaction.left_participants)
+        right_core = _core_participants(reaction.right_participants)
+        if len(left_core) != 1 or len(right_core) != 1:
             return ClassificationResult(
                 is_member=False,
-                explanation="Not 1→1 stoichiometry - not intramolecular lyase"
+                explanation="Not 1→1 stoichiometry after ignoring protons - not intramolecular lyase",
             )
 
-        label_lower = reaction.label.lower() if reaction.label else ""
-
-        has_cyclase_pattern = any(
-            pattern in label_lower
-            for pattern in self.CYCLASE_LABEL_PATTERNS
+        reaction_text = _reaction_text(reaction)
+        matched_family = next(
+            (
+                markers
+                for markers in self.SUPPORTED_FAMILY_MARKERS
+                if all(marker in reaction_text for marker in markers)
+            ),
+            None,
         )
 
-        if has_cyclase_pattern:
+        if matched_family is not None:
             return ClassificationResult(
                 is_member=True,
-                explanation="Intramolecular lyase: cyclization/ring formation"
+                explanation="Intramolecular lyase: supported EC 5.5 ring rearrangement",
             )
 
         return ClassificationResult(
             is_member=False,
-            explanation="No intramolecular lyase (cyclase) pattern"
+            explanation="No supported intramolecular lyase family pattern",
         )
+
+
+def _core_participants(participants: list[Participant]) -> list[Participant]:
+    """Return participants after removing proton spectators."""
+    return [
+        participant
+        for participant in participants
+        if participant.chebi_id != CHEBI_H_PLUS
+        and (participant.name or "").lower() not in {"h(+)", "hydron", "proton"}
+    ]
+
+
+def _reaction_text(reaction: Reaction) -> str:
+    """Return normalized reaction and participant text."""
+    parts = [reaction.label or ""]
+    parts.extend(participant.name or "" for participant in reaction.left_participants)
+    parts.extend(participant.name or "" for participant in reaction.right_participants)
+    return " ".join(parts).lower()

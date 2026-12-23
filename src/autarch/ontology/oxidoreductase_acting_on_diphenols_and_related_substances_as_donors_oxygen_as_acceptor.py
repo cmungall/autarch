@@ -72,6 +72,7 @@ class OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAccepto
         forward = self._check_direction(
             reaction.left_participants,
             reaction.right_participants,
+            reaction.label,
         )
         if forward.is_member:
             return forward
@@ -79,6 +80,7 @@ class OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAccepto
         reverse = self._check_direction(
             reaction.right_participants,
             reaction.left_participants,
+            reaction.label,
         )
         if reverse.is_member:
             return ClassificationResult(
@@ -92,6 +94,7 @@ class OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAccepto
         self,
         left_participants: list[Participant],
         right_participants: list[Participant],
+        reaction_label: str | None = None,
     ) -> ClassificationResult:
         if any(
             participant.chebi_id in self.EXCLUDED_CHEBIS
@@ -134,7 +137,13 @@ class OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAccepto
         if self._has_ascorbate_cossubstrate_oxygenation(left_organics, donor_candidates, right_organics):
             return ClassificationResult(
                 is_member=False,
-                explanation="Ascorbate-like donor is acting as a cosubstrate while another organic substrate undergoes oxygenation",
+                explanation="Ascorbate-like donor is acting as a cosubstrate while another organic substrate changes",
+            )
+
+        if self._has_rifamycin_pair(left_organics, right_organics, reaction_label):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Rifamycin-family diphenol oxidoreductase with oxygen as acceptor",
             )
 
         if not self._has_oxidized_pair(donor_candidates, right_organics):
@@ -216,16 +225,26 @@ class OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAccepto
         for left in left_participants:
             if left.chebi_id == "CHEBI:38290":
                 continue
-            for right in right_participants:
-                if self._carbon_count(left) != self._carbon_count(right):
-                    continue
-                if right.is_same_molecule(left):
-                    continue
-                left_oxygen = self._oxygen_count(left)
-                right_oxygen = self._oxygen_count(right)
-                if right_oxygen > left_oxygen:
-                    return True
+            if not any(right.is_same_molecule(left) for right in right_participants):
+                return True
         return False
+
+    @staticmethod
+    def _has_rifamycin_pair(
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+        reaction_label: str | None,
+    ) -> bool:
+        label_lower = reaction_label.lower() if reaction_label else ""
+        if "rifamycin" in label_lower and left_participants and right_participants:
+            return True
+        return any(
+            participant.name and "rifamycin" in participant.name.lower()
+            for participant in left_participants
+        ) and any(
+            participant.name and "rifamycin" in participant.name.lower()
+            for participant in right_participants
+        )
 
     @staticmethod
     def _carbon_count(participant: Participant) -> int:

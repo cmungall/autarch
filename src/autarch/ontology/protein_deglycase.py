@@ -32,10 +32,10 @@ class ProteinDeglycase(Hydrolase):
     - N(6)-(1-hydroxy-2-oxopropyl)-L-lysyl-[protein] + H2O → L-lysyl-[protein] + lactate + H+
     - S-(1-hydroxy-2-oxoethyl)-L-cysteinyl-[protein] + H2O → L-cysteinyl-[protein] + glycolate + H+
     """
-    
+
     GO_ID = "GO:0036524"
     EC_NUMBER_PREFIX = "3.5.1.124"
-    
+
     # Known products of deglycase activity
     DEGLYCASE_PRODUCTS = {
         "CHEBI:24996",  # lactate
@@ -43,48 +43,33 @@ class ProteinDeglycase(Hydrolase):
         "CHEBI:29805",  # glycolate
         "CHEBI:17497",  # glycolic acid
     }
-    
+
     # Modification patterns in compound names
     MODIFICATION_PATTERNS = [
         "1-hydroxy-2-oxopropyl",  # methylglyoxal adduct
-        "1-hydroxy-2-oxoethyl",    # glyoxal adduct
+        "1-hydroxy-2-oxoethyl",  # glyoxal adduct
         "methylglyoxal",
         "glyoxal",
         "hemithioacetal",
         "hemiaminal",
     ]
-    
-    # Modified amino acid patterns
-    MODIFIED_AA_PATTERNS = [
-        r"N\(omega\).*arginyl",   # Modified arginine
-        r"N\(6\).*lysyl",         # Modified lysine  
-        r"S-.*cysteinyl",         # Modified cysteine
-        r"N\(\w+\)-.*\[protein\]",
-        r"S-.*\[protein\]",
-    ]
-    
+
     # Pattern DSL for deglycase reactions
     PATTERNS: list[Reaction] = [
         # Modified protein + H2O → protein + lactate + H+
-        var("modified_protein") + p(water)
-        >> var("protein") + var("lactate") + h_plus,
-        
+        var("modified_protein") + p(water) >> var("protein") + var("lactate") + h_plus,
         # Modified protein + H2O → lactate + protein + H+
-        var("modified_protein") + p(water)
-        >> var("lactate") + var("protein") + h_plus,
-        
+        var("modified_protein") + p(water) >> var("lactate") + var("protein") + h_plus,
         # With glycolate instead of lactate
         var("modified_protein") + p(water)
         >> var("protein") + var("glycolate") + h_plus,
-        
         # Sometimes without explicit H+
-        var("modified_protein") + p(water)
-        >> var("protein") + var("product"),
+        var("modified_protein") + p(water) >> var("protein") + var("product"),
     ]
-    
+
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is a protein deglycase reaction.
-        
+
         Strategy:
         1. Check for deglycase products (lactate/glycolate) first
         2. Look for modified protein substrates (methylglyoxal/glyoxal adducts)
@@ -95,8 +80,16 @@ class ProteinDeglycase(Hydrolase):
         # Use RHEA label for pattern matching (not p.name which has ChEBI generic names)
         label_lower = reaction.label.lower() if reaction.label else ""
         label_parts = label_lower.split("=")
-        substrate_str = label_parts[0] if label_parts else ""
-        product_str = label_parts[1] if len(label_parts) > 1 else ""
+        left_names = " ".join(
+            (participant.name or "").lower()
+            for participant in reaction.left_participants
+        )
+        right_names = " ".join(
+            (participant.name or "").lower()
+            for participant in reaction.right_participants
+        )
+        substrate_str = f"{label_parts[0] if label_parts else ''} {left_names}"
+        product_str = f"{label_parts[1] if len(label_parts) > 1 else ''} {right_names}"
 
         # First check for deglycase products (lactate or glycolate)
         has_deglycase_product = False
@@ -118,46 +111,55 @@ class ProteinDeglycase(Hydrolase):
                 has_deglycase_product = True
                 product_name = "glycolate"
 
-        # If we have deglycase products, check for water and bypass parent validation
-        if has_deglycase_product:
+        has_modified_protein = self._has_modified_protein_label(substrate_str)
+
+        # If we have deglycase products, check for water and the glyoxal-protein
+        # adduct context before bypassing parent validation.
+        if has_deglycase_product and has_modified_protein:
             # Check basic requirements: water consumption (ChEBI ID or SMILES)
-            has_water = any(
-                participant.chebi_id == CHEBI_H2O or participant.smiles == "O"
-                for participant in reaction.left_participants
-            ) or "h2o" in substrate_str or "water" in substrate_str
+            has_water = (
+                any(
+                    participant.chebi_id == CHEBI_H2O or participant.smiles == "O"
+                    for participant in reaction.left_participants
+                )
+                or "h2o" in substrate_str
+                or "water" in substrate_str
+            )
 
             if not has_water:
                 return ClassificationResult(
                     is_member=False,
-                    explanation="No water consumption for protein deglycase"
+                    explanation="No water consumption for protein deglycase",
                 )
 
-            # If we have water and lactate/glycolate, this is deglycase
+            # If we have water, lactate/glycolate, and a glyoxal-protein
+            # adduct, this is deglycase.
             explanation = "Protein deglycase: removes glycation modification"
             if product_name:
                 explanation += f" → {product_name}"
 
             # Additional validation: check for H+ production (common in deglycase)
-            has_proton = any(
-                participant.chebi_id == CHEBI_H_PLUS
-                for participant in reaction.right_participants
-            ) or "h+" in product_str or "h(+)" in product_str
+            has_proton = (
+                any(
+                    participant.chebi_id == CHEBI_H_PLUS
+                    for participant in reaction.right_participants
+                )
+                or "h+" in product_str
+                or "h(+)" in product_str
+            )
 
             if has_proton:
                 explanation += " + H+"
 
             return ClassificationResult(is_member=True, explanation=explanation)
-        
+
         # Otherwise check parent hydrolase requirements
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
             return ClassificationResult(
                 is_member=False,
-                explanation=f"Not a hydrolase: {parent_result.explanation}"
+                explanation=f"Not a hydrolase: {parent_result.explanation}",
             )
-        
-        # Check for modified protein substrate (use label, not p.name)
-        has_modified_protein = self._has_modified_protein_label(substrate_str)
 
         # Check for deglycase products via label (already checked ChEBI IDs above)
         if not has_deglycase_product:
@@ -175,7 +177,10 @@ class ProteinDeglycase(Hydrolase):
                     product_name = "glycolate"
 
         # Check for protein in products (should be unmodified)
-        has_protein_product = "[protein]" in product_str and not self._has_modified_protein_label(product_str)
+        has_protein_product = (
+            "[protein]" in product_str
+            and not self._has_modified_protein_label(product_str)
+        )
 
         # Try pattern matching
         match = match_patterns(reaction, self.PATTERNS, strict=False)
@@ -205,19 +210,15 @@ class ProteinDeglycase(Hydrolase):
         glycation_terms = ["glycat", "amadori", "schiff", "maillard"]
         if any(term in substrate_str for term in glycation_terms):
             return ClassificationResult(
-                is_member=True,
-                explanation="Protein deglycase: glycation repair"
+                is_member=True, explanation="Protein deglycase: glycation repair"
             )
 
         return ClassificationResult(
-            is_member=False,
-            explanation="Not a protein deglycase reaction"
+            is_member=False, explanation="Not a protein deglycase reaction"
         )
 
     def _has_modified_protein_label(self, label_str: str) -> bool:
         """Check if label indicates modified protein substrate."""
-        import re
-
         # Must contain [protein] or similar
         if "[protein]" not in label_str:
             return False
@@ -225,11 +226,6 @@ class ProteinDeglycase(Hydrolase):
         # Check for modification patterns
         for pattern in self.MODIFICATION_PATTERNS:
             if pattern.lower() in label_str:
-                return True
-
-        # Check for modified amino acid patterns
-        for pattern in self.MODIFIED_AA_PATTERNS:
-            if re.search(pattern, label_str, re.IGNORECASE):
                 return True
 
         return False

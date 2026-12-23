@@ -8,8 +8,52 @@ from __future__ import annotations
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import CHEBI_DIPHOSPHATE, CHEBI_H2O, CHEBI_H_PLUS
-from autarch.ontology.lipid_utils import carbon_count, is_prenyl_diphosphate_like
+from autarch.ontology.lipid_utils import (
+    carbon_count,
+    nitrogen_count,
+    phosphate_count,
+    sulfur_count,
+)
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
+
+ISOPENTENYL_DIPHOSPHATE_ID = "CHEBI:128769"
+
+
+def _participants_text(participants: list[Participant]) -> str:
+    """Return normalized participant names."""
+    return " ".join(participant.name or "" for participant in participants).casefold()
+
+
+def _is_isopentenyl_diphosphate(participant: Participant) -> bool:
+    """Return True for the C5 IPP donor."""
+    text = (participant.name or "").casefold()
+    return participant.chebi_id == ISOPENTENYL_DIPHOSPHATE_ID or (
+        "isopentenyl diphosphate" in text
+    )
+
+
+def _is_prenyl_diphosphate_like(participant: Participant) -> bool:
+    """Return True for linear prenyl diphosphates, including long-chain products."""
+    mol = participant.get_mol()
+    if mol is None:
+        return False
+    carbons = carbon_count(participant)
+    if carbons < 5 or carbons % 5 != 0:
+        return False
+    if phosphate_count(participant) < 2:
+        return False
+    return nitrogen_count(participant) == 0 and sulfur_count(participant) == 0
+
+
+def _has_generic_polyprenyl_context(reaction: Reaction) -> bool:
+    """Return True for generic polyprenyl chain elongation with variable n."""
+    text = _participants_text(reaction.left_participants + reaction.right_participants)
+    return (
+        "isopentenyl diphosphate" in text
+        and "farnesyl diphosphate" in text
+        and "polyprenyl diphosphate" in text
+        and "diphosphate" in text
+    )
 
 
 class PrenylDiphosphateSynthaseActivity(ReactionClass):
@@ -26,6 +70,16 @@ class PrenylDiphosphateSynthaseActivity(ReactionClass):
     RIGHT_SPECTATOR_IDS = {CHEBI_DIPHOSPHATE, CHEBI_H_PLUS}
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
+        if _has_generic_polyprenyl_context(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Prenyl diphosphate synthase activity: variable "
+                    "isopentenyl extension of farnesyl diphosphate to a "
+                    "polyprenyl diphosphate"
+                ),
+            )
+
         forward = self._check_direction(
             reaction.left_participants,
             reaction.right_participants,
@@ -71,14 +125,18 @@ class PrenylDiphosphateSynthaseActivity(ReactionClass):
             if participant.chebi_id not in self.RIGHT_SPECTATOR_IDS
         ]
 
-        left_prenyl = [participant for participant in left_core if is_prenyl_diphosphate_like(participant)]
-        right_prenyl = [participant for participant in right_core if is_prenyl_diphosphate_like(participant)]
-        if len(left_prenyl) != 2 or len(right_prenyl) != 1:
+        left_prenyl = [
+            participant for participant in left_core if _is_prenyl_diphosphate_like(participant)
+        ]
+        right_prenyl = [
+            participant for participant in right_core if _is_prenyl_diphosphate_like(participant)
+        ]
+        if len(left_prenyl) < 2 or len(right_prenyl) != 1:
             return ClassificationResult(
                 is_member=False,
-                explanation="Expected two prenyl diphosphate substrates and one longer prenyl diphosphate product",
+                explanation="Expected prenyl diphosphate substrates and one longer prenyl diphosphate product",
             )
-        if len(left_core) != 2 or len(right_core) != 1:
+        if len(left_core) != len(left_prenyl) or len(right_core) != 1:
             return ClassificationResult(
                 is_member=False,
                 explanation="Unexpected non-prenyl participants in chain-elongation chemistry",
@@ -86,10 +144,10 @@ class PrenylDiphosphateSynthaseActivity(ReactionClass):
 
         substrate_carbons = sorted(carbon_count(participant) for participant in left_prenyl)
         product_carbons = carbon_count(right_prenyl[0])
-        if 5 not in substrate_carbons:
+        if not any(_is_isopentenyl_diphosphate(participant) for participant in left_prenyl):
             return ClassificationResult(
                 is_member=False,
-                explanation="Prenyl diphosphate synthases require an isopentenyl-sized C5 donor",
+                explanation="Prenyl diphosphate synthases require an isopentenyl diphosphate donor",
             )
         if product_carbons != sum(substrate_carbons):
             return ClassificationResult(

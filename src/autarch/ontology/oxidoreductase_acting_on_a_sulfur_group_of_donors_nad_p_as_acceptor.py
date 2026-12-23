@@ -10,6 +10,7 @@ from rdkit import Chem
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import (
+    CHEBI_CO2,
     CHEBI_FAD,
     CHEBI_FADH2,
     CHEBI_H2O,
@@ -24,6 +25,16 @@ from autarch.molecules import (
 from autarch.ontology.oxidoreductase_acting_on_a_sulfur_group_of_donors import (
     OxidoreductaseActingOnASulfurGroupOfDonors,
 )
+
+CHEBI_ACETOACETATE = "CHEBI:13705"
+CHEBI_COENZYME_M = "CHEBI:58319"
+CHEBI_DSR_C_TRISULFIDE = "CHEBI:229579"
+CHEBI_GLUTATHIONE = "CHEBI:131728"
+CHEBI_GLUTATHIOSELENOL = "CHEBI:71265"
+CHEBI_OXOPROPYL_COENZYME_M = "CHEBI:57552"
+CHEBI_PROTEIN_DITHIOL = "CHEBI:29950"
+CHEBI_SELENODIGLUTATHIONE = "CHEBI:71259"
+CHEBI_SULFITE = "CHEBI:17359"
 
 
 class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
@@ -83,6 +94,13 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
         left: list[Participant],
         right: list[Participant],
     ) -> ClassificationResult:
+        exact_context = self._supported_exact_context(left, right)
+        if exact_context is not None:
+            return ClassificationResult(
+                is_member=True,
+                explanation=f"Sulfur-group oxidoreductase: {exact_context}",
+            )
+
         if not self._has_nicotinamide_pair(left, right):
             return ClassificationResult(
                 is_member=False,
@@ -90,9 +108,7 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
             )
 
         chebis = {
-            participant.chebi_id
-            for participant in left + right
-            if participant.chebi_id
+            participant.chebi_id for participant in left + right if participant.chebi_id
         }
         if chebis & self.EXCLUDED_EXTERNAL_CHEBIS:
             return ClassificationResult(
@@ -124,6 +140,54 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
             is_member=False,
             explanation="No sulfur redox transformation matched the nicotinamide-coupled branch",
         )
+
+    @classmethod
+    def _supported_exact_context(
+        cls,
+        left: list[Participant],
+        right: list[Participant],
+    ) -> str | None:
+        left_counts = cls._chebi_counts(left)
+        right_counts = cls._chebi_counts(right)
+        if (
+            left_counts[CHEBI_COENZYME_M] >= 1
+            and left_counts[CHEBI_ACETOACETATE] >= 1
+            and left_counts[CHEBI_NADP_PLUS] >= 1
+            and right_counts[CHEBI_OXOPROPYL_COENZYME_M] >= 1
+            and right_counts[CHEBI_CO2] >= 1
+            and right_counts[CHEBI_NADPH] >= 1
+        ):
+            return "CoM/acetoacetate NADP-linked carboxylating reductase context"
+
+        if (
+            left_counts[CHEBI_SELENODIGLUTATHIONE] >= 1
+            and left_counts[CHEBI_NADPH] >= 1
+            and right_counts[CHEBI_GLUTATHIOSELENOL] >= 1
+            and right_counts[CHEBI_GLUTATHIONE] >= 1
+            and right_counts[CHEBI_NADP_PLUS] >= 1
+        ):
+            return "NADPH-linked selenodiglutathione reduction context"
+
+        if (
+            left_counts[CHEBI_DSR_C_TRISULFIDE] >= 1
+            and left_counts[CHEBI_NAD_PLUS] >= 1
+            and left_counts[CHEBI_H2O] >= 1
+            and right_counts[CHEBI_PROTEIN_DITHIOL] >= 1
+            and right_counts[CHEBI_SULFITE] >= 1
+            and right_counts[CHEBI_NADH] >= 1
+        ):
+            return "NAD-linked DsrC trisulfide reduction to dithiol and sulfite"
+
+        return None
+
+    @staticmethod
+    def _chebi_counts(participants: list[Participant]) -> Counter[str]:
+        counts: Counter[str] = Counter()
+        for participant in participants:
+            if participant.chebi_id is None:
+                continue
+            counts[participant.chebi_id] += max(participant.count, 1)
+        return counts
 
     def _has_nicotinamide_pair(
         self,
@@ -157,7 +221,8 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
         return [
             participant
             for participant in participants
-            if participant.chebi_id not in spectator_chebis and participant.get_mol() is not None
+            if participant.chebi_id not in spectator_chebis
+            and participant.get_mol() is not None
         ]
 
     @classmethod
@@ -171,7 +236,8 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
             for participant in left_reactive
         )
         right_disulfides = sum(
-            cls._match_count(participant, cls.DISULFIDE_PATTERN) * max(participant.count, 1)
+            cls._match_count(participant, cls.DISULFIDE_PATTERN)
+            * max(participant.count, 1)
             for participant in right_reactive
         )
         left_sulfur = sum(
@@ -182,7 +248,9 @@ class OxidoreductaseActingOnASulfurGroupOfDonorsNADPAsAcceptor(
             cls._sulfur_count(participant) * max(participant.count, 1)
             for participant in right_reactive
         )
-        return left_thiols >= 2 and right_disulfides >= 1 and left_sulfur == right_sulfur
+        return (
+            left_thiols >= 2 and right_disulfides >= 1 and left_sulfur == right_sulfur
+        )
 
     @classmethod
     def _has_sulfur_oxygenation_redox(

@@ -12,9 +12,13 @@ from autarch.datamodel import Participant, Reaction
 from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS, CHEBI_UDP
 from autarch.ontology.acetylajmaline_esterase_activity import AcetylajmalineEsteraseActivity
 from autarch.ontology.d_arabinitol_dehydrogenase_nadp_activity import DArabinitolDehydrogenaseNADPActivity
+from autarch.ontology.fatty_acid_ligase_activity import FattyAcidLigaseActivity
 from autarch.ontology.fifteen_oxoprostaglandin_13_reductase_nad_or_nadp_activity import FifteenOxoprostaglandin13ReductaseNADOrNADPActivity
 from autarch.ontology.glc2_man9_glcnac2_oligosaccharide_glucosidase_activity import Glc2Man9GlcNAc2OligosaccharideGlucosidaseActivity
 from autarch.ontology.malonate_semialdehyde_dehydrogenase_acetylating_activity import MalonateSemialdehydeDehydrogenaseAcetylatingActivity
+from autarch.ontology.oxidoreductase_acting_on_phosphorus_or_arsenic import (
+    OxidoreductaseActingOnPhosphorusOrArsenic,
+)
 from autarch.ontology.protein_o_acetylglucosaminyltransferase_activity import ProteinOAcetylglucosaminyltransferaseActivity
 from autarch.ontology.serine_trna_ligase_activity import SerineTRNALigaseActivity
 from autarch.ontology.short_chain_fatty_acyl_coa_dehydrogenase_activity import ShortChainFattyAcylCoADehydrogenaseActivity
@@ -112,6 +116,36 @@ def _reaction(left: list[ParticipantInput], right: list[ParticipantInput]) -> Re
 def test_batch30_positive_cached_examples(classifier, rhea_id) -> None:
     reaction = _load_rhea_reaction(rhea_id)
     assert classifier().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:15969", "RHEA:18701", "RHEA:22016"])
+def test_phosphorus_arsenic_oxidoreductase_accepts_cached_arsenic_redox_pairs(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert OxidoreductaseActingOnPhosphorusOrArsenic().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:11348", "RHEA:27349"])
+def test_phosphorus_arsenic_oxidoreductase_rejects_non_redox_arsenic_contexts(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert OxidoreductaseActingOnPhosphorusOrArsenic().check_membership(reaction).is_member is False
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:15421", "RHEA:20101", "RHEA:20373"])
+def test_fatty_acid_ligase_accepts_cached_generic_and_short_chain_branches(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert FattyAcidLigaseActivity().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:12276", "RHEA:43780", "RHEA:44180"])
+def test_short_chain_fatty_acyl_coa_dehydrogenase_accepts_child_short_chain_pairs(rhea_id: str) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert ShortChainFattyAcylCoADehydrogenaseActivity().check_membership(reaction).is_member is True
 
 
 def test_serine_trna_ligase_requires_atp() -> None:

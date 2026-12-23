@@ -16,6 +16,8 @@ from autarch.molecules import (
     CHEBI_NADPH,
     CHEBI_NADP_PLUS,
     CHEBI_NAD_PLUS,
+    CHEBI_NH3,
+    CHEBI_NH4,
     CHEBI_O2,
 )
 from autarch.ontology.oxidoreductase import Oxidoreductase
@@ -42,7 +44,7 @@ class OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcce
     OXIDIZED_NICOTINAMIDES = {CHEBI_NAD_PLUS, CHEBI_NADP_PLUS}
     REDUCED_NICOTINAMIDES = {CHEBI_NADH, CHEBI_NADPH}
     SPECTATOR_CHEBIS = (
-    OXIDIZED_NICOTINAMIDES
+        OXIDIZED_NICOTINAMIDES
         | REDUCED_NICOTINAMIDES
         | {CHEBI_H2O, CHEBI_H_PLUS}
     )
@@ -57,6 +59,8 @@ class OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcce
     N_OXIDE_PATTERN = Chem.MolFromSmarts("[n+][O-]")
     AZO_PATTERN = Chem.MolFromSmarts("[N]=[N]")
     AZOXY_PATTERN = Chem.MolFromSmarts("[N]-[N]=[O]")
+    NITRILE_PATTERN = Chem.MolFromSmarts("[C]#N")
+    NITRO_PATTERN = Chem.MolFromSmarts("[N+](=O)[O-]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for NAD(P)-linked oxidation of non-CH-N nitrogenous donors."""
@@ -76,6 +80,15 @@ class OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcce
             return ClassificationResult(
                 is_member=False,
                 explanation="Requires NAD(+) or NADP(+) reduced across the reaction",
+            )
+
+        if self._has_nitrile_forming_redox(
+            reaction.left_participants,
+            reaction.right_participants,
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="NAD(P)-linked nitrogenous redox forming a nitrile product",
             )
 
         ch_nh = OxidoreductaseActingOnTheCHNHGroupOfDonorsNADOrNADPAsAcceptor()
@@ -104,7 +117,22 @@ class OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcce
                 explanation="No substantive nitrogen-containing participants remain after removing cofactors",
             )
 
-        if self._has_other_nitrogenous_redox_signature(nitrogenous):
+        if self._has_ammonium_incorporating_nucleotide_redox(
+            reaction.left_participants,
+            reaction.right_participants,
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "NAD(P)-linked nitrogenous redox incorporating ammonium "
+                    "into a phosphorylated nucleobase"
+                ),
+            )
+
+        if self._has_other_nitrogenous_redox_signature(
+            reaction.left_participants,
+            reaction.right_participants,
+        ):
             return ClassificationResult(
                 is_member=True,
                 explanation="NAD(P)-linked oxidoreduction of a non-CH-N/NH2 nitrogenous donor",
@@ -141,26 +169,111 @@ class OxidoreductaseActingOnOtherNitrogenousCompoundsAsDonorsWithNADOrNADPAsAcce
         return CHEBI_O2 in chebis or CHEBI_H2O2 in chebis
 
     @classmethod
-    def _has_other_nitrogenous_redox_signature(cls, participants: list[Participant]) -> bool:
-        for participant in participants:
-            if participant.chebi_id in cls.INORGANIC_NITROGEN_OXIDES:
-                return True
-            if cls._has_pattern(participant, cls.N_O_PATTERN):
-                return True
-            if cls._has_pattern(participant, cls.N_OXIDE_PATTERN):
-                return True
-            if cls._has_pattern(participant, cls.AZO_PATTERN):
-                return True
-            if cls._has_pattern(participant, cls.AZOXY_PATTERN):
+    def _has_other_nitrogenous_redox_signature(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        """Return true when a nitrogen redox moiety changes across NAD(P) reduction."""
+        if cls._count_chebis(
+            left_participants,
+            cls.INORGANIC_NITROGEN_OXIDES,
+        ) != cls._count_chebis(right_participants, cls.INORGANIC_NITROGEN_OXIDES):
+            return True
+
+        nitrogen_redox_patterns = (
+            cls.N_O_PATTERN,
+            cls.N_OXIDE_PATTERN,
+            cls.AZO_PATTERN,
+            cls.AZOXY_PATTERN,
+            cls.NITRO_PATTERN,
+        )
+        for pattern in nitrogen_redox_patterns:
+            if cls._pattern_count(left_participants, pattern) != cls._pattern_count(
+                right_participants,
+                pattern,
+            ):
                 return True
         return False
 
+    @classmethod
+    def _has_nitrile_forming_redox(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        """Return true when a nitrogenous redox step forms a nitrile."""
+        return cls._pattern_count(
+            right_participants,
+            cls.NITRILE_PATTERN,
+        ) > cls._pattern_count(left_participants, cls.NITRILE_PATTERN)
+
+    @classmethod
+    def _has_ammonium_incorporating_nucleotide_redox(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        """Return true for ammonium incorporation into a phosphorylated nucleobase."""
+        if not any(
+            participant.chebi_id in {CHEBI_NH3, CHEBI_NH4}
+            for participant in left_participants
+        ):
+            return False
+
+        excluded_chebis = cls.SPECTATOR_CHEBIS | {CHEBI_NH3, CHEBI_NH4}
+        left_organics = cls._organic_participants(left_participants, excluded_chebis)
+        right_organics = cls._organic_participants(right_participants, excluded_chebis)
+        if len(left_organics) != 1 or len(right_organics) != 1:
+            return False
+
+        left = left_organics[0]
+        right = right_organics[0]
+        return (
+            cls._atom_count(left, 6) == cls._atom_count(right, 6)
+            and cls._atom_count(left, 15) == cls._atom_count(right, 15)
+            and cls._atom_count(left, 15) > 0
+            and cls._atom_count(right, 7) > cls._atom_count(left, 7)
+        )
+
+    @classmethod
+    def _organic_participants(
+        cls,
+        participants: list[Participant],
+        excluded_chebis: set[str],
+    ) -> list[Participant]:
+        """Return carbon-containing participants after removing cofactors."""
+        return [
+            participant
+            for participant in participants
+            if participant.chebi_id not in excluded_chebis
+            and cls._atom_count(participant, 6) > 0
+        ]
+
+    @classmethod
+    def _pattern_count(cls, participants: list[Participant], pattern: Chem.Mol | None) -> int:
+        """Count SMARTS matches across participants with stoichiometry."""
+        if pattern is None:
+            return 0
+        total = 0
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is not None:
+                total += len(mol.GetSubstructMatches(pattern)) * max(participant.count, 1)
+        return total
+
+    @classmethod
+    def _nitrogen_count(cls, participant: Participant) -> int:
+        return cls._atom_count(participant, 7)
+
     @staticmethod
-    def _nitrogen_count(participant: Participant) -> int:
+    def _atom_count(participant: Participant, atomic_num: int) -> int:
+        """Return an atom count with participant stoichiometry applied."""
         mol = participant.get_mol()
         if mol is None:
             return 0
-        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+        atoms = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == atomic_num)
+        return atoms * max(participant.count, 1)
 
     @staticmethod
     def _has_pattern(participant: Participant, pattern: Chem.Mol | None) -> bool:

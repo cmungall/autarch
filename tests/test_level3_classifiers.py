@@ -302,3 +302,76 @@ class TestAminopeptidase:
         result = aminopeptidase.check_membership_impl(reaction)
         assert result.is_member is False
         assert "no water" in result.explanation.lower()
+
+    def test_standard_alpha_tripeptide_cleavage(self):
+        """Test N-terminal residue release from a standard alpha peptide."""
+        aminopeptidase = Aminopeptidase()
+        reaction = create_reaction(
+            left_participants=[
+                {"chebi_id": "CHEBI:15377", "name": "H2O", "smiles": "O"},
+                {
+                    "name": "glycyl-L-alanyl-glycine",
+                    "smiles": "NCC(=O)N[C@H](C)C(=O)NCC(=O)O",
+                },
+            ],
+            right_participants=[
+                {"chebi_id": "CHEBI:15428", "name": "glycine", "smiles": "NCC(=O)O"},
+                {
+                    "name": "L-alanyl-glycine",
+                    "smiles": "N[C@H](C)C(=O)NCC(=O)O",
+                },
+            ],
+        )
+
+        result = aminopeptidase.check_membership_impl(reaction)
+
+        assert result.is_member is True
+        assert "aminopeptidase" in result.explanation.lower()
+
+    def test_rejects_gamma_glutamyl_peptide_hydrolysis(self):
+        """Gamma-glutamyl cleavage is not N-terminal aminopeptidase activity."""
+        aminopeptidase = Aminopeptidase()
+        reaction = create_reaction(
+            left_participants=[
+                {"chebi_id": "CHEBI:15377", "name": "H2O", "smiles": "O"},
+                {
+                    "name": "glutathione",
+                    "smiles": "[NH3+][C@@H](CCC(=O)N[C@@H](CS)C(=O)NCC(=O)[O-])C(=O)[O-]",
+                },
+            ],
+            right_participants=[
+                {
+                    "name": "L-cysteinylglycine",
+                    "smiles": "[NH3+][C@@H](CS)C(=O)NCC(=O)[O-]",
+                },
+                {
+                    "chebi_id": "CHEBI:29985",
+                    "name": "L-glutamate",
+                    "smiles": "[NH3+][C@@H](CCC(=O)[O-])C(=O)[O-]",
+                },
+            ],
+        )
+
+        result = aminopeptidase.check_membership_impl(reaction)
+
+        assert result.is_member is False
+
+    def test_rejects_c_terminal_protein_modification(self):
+        """C-terminal protein reactions should not be treated as aminopeptidase."""
+        aminopeptidase = Aminopeptidase()
+        reaction = Reaction(
+            left_participants=[
+                Participant(chebi_id="CHEBI:15377", name="H2O", smiles="O"),
+                Participant(name="[protein]-C-terminal-L-glutamine"),
+            ],
+            right_participants=[
+                Participant(name="[protein]-C-terminal-L-glutamate"),
+                Participant(chebi_id="CHEBI:28938", name="NH4(+)"),
+            ],
+            label="[protein]-C-terminal-L-glutamine + H2O = [protein]-C-terminal-L-glutamate + NH4(+)",
+        )
+
+        result = aminopeptidase.check_membership_impl(reaction)
+
+        assert result.is_member is False
+        assert "c-terminal" in result.explanation.lower()

@@ -12,6 +12,10 @@ AMPYLATION_PAIRS = {
     "CHEBI:30013": "CHEBI:138113",
     "CHEBI:46858": "CHEBI:83624",
 }
+GLUTAMINE_SYNTHETASE_TARGET_MARKERS = (
+    "glutamine synthetase",
+    "glutamate ammonia ligase",
+)
 
 
 class AMPylase(ReactionClass):
@@ -54,8 +58,31 @@ class AMPylase(ReactionClass):
                 is_member=False,
                 explanation="Contains additional substantive participants outside AMPylase chemistry",
             )
+        if _has_glutamine_synthetase_target(reaction):
+            return ClassificationResult(
+                is_member=False,
+                explanation=(
+                    "Glutamine-synthetase adenylyltransferase is a distinct "
+                    "target-family boundary from AMPylase"
+                ),
+            )
 
         return ClassificationResult(
             is_member=True,
             explanation="AMPylase: ATP-dependent transfer of AMP onto a protein-bound serine, threonine, or tyrosine residue",
         )
+
+
+def _has_glutamine_synthetase_target(reaction: Reaction) -> bool:
+    """Return true for the named glutamine-synthetase adenylyltransferase family."""
+    text = _normalized_reaction_text(reaction)
+    return any(marker in text for marker in GLUTAMINE_SYNTHETASE_TARGET_MARKERS)
+
+
+def _normalized_reaction_text(reaction: Reaction) -> str:
+    """Return normalized label and participant names for target-family checks."""
+    raw_text = " ".join(
+        [reaction.label or "", *(participant.name or "" for participant in reaction.all_participants())]
+    )
+    punctuation = str.maketrans({char: " " for char in "[]()-_:"})
+    return " ".join(raw_text.casefold().translate(punctuation).split())

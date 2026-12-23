@@ -145,6 +145,11 @@ def test_batch27_positive_cached_examples(classifier, rhea_id) -> None:
     assert classifier().check_membership(reaction).is_member is True
 
 
+def test_steroid_dehydrogenase_accepts_generic_cached_branch() -> None:
+    reaction = _load_rhea_reaction("RHEA:34787")
+    assert ThreeBetaHydroxysteroid3DehydrogenaseNADPActivity().check_membership(reaction).is_member is True
+
+
 def test_two_hydroxyacyl_coa_lyase_rejects_simple_thioester_cleavage() -> None:
     cls = TwoHydroxyacylCoALyaseActivity()
     reaction = _reaction(
@@ -152,6 +157,15 @@ def test_two_hydroxyacyl_coa_lyase_rejects_simple_thioester_cleavage() -> None:
         right=[{"chebi_id": CHEBI_FORMYL_COA, "name": "formyl-CoA"}],
     )
     assert cls.check_membership_impl(reaction).is_member is False
+
+
+@pytest.mark.parametrize("rhea_id", ["RHEA:16545", "RHEA:19333"])
+def test_two_hydroxyacyl_coa_lyase_rejects_oxalyl_coa_neighbors(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+
+    assert TwoHydroxyacylCoALyaseActivity().check_membership(reaction).is_member is False
 
 
 def test_zeaxanthin_epoxidase_rejects_missing_ferredoxin() -> None:

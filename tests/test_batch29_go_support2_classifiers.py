@@ -18,6 +18,7 @@ from autarch.ontology.leucyl_trna_protein_transferase_activity import LeucylTRNA
 from autarch.ontology.mannosyl_oligosaccharide_12_alpha_mannosidase_activity import MannosylOligosaccharide12AlphaMannosidaseActivity
 from autarch.ontology.nadh_or_nadph_oxidase_h2o2_forming_activity import NADHOrNADPHOxidaseH2O2FormingActivity
 from autarch.ontology.nitroquinoline_n_oxide_reductase_nadh_or_nadph_activity import NitroquinolineNOxideReductaseNADHOrNADPHActivity
+from autarch.ontology.oxidoreductase_acting_on_nadh_or_nadph import OxidoreductaseActingOnNADHOrNADPH
 from autarch.ontology.protein_histidine_phosphatase_activity import ProteinHistidinePhosphataseActivity
 from autarch.ontology.short_chain_2_methyl_fatty_acyl_coa_dehydrogenase_activity import ShortChain2MethylFattyAcylCoADehydrogenaseActivity
 from autarch.ontology.succinyl_coa_3_oxo_acid_coa_transferase_activity import SuccinylCoA3OxoAcidCoATransferaseActivity
@@ -132,6 +133,37 @@ def _reaction(left: list[ParticipantInput], right: list[ParticipantInput]) -> Re
 def test_batch29_positive_cached_examples(classifier, rhea_id) -> None:
     reaction = _load_rhea_reaction(rhea_id)
     assert classifier().check_membership(reaction).is_member is True
+
+
+@pytest.mark.parametrize(
+    "rhea_id",
+    [
+        "RHEA:11356",
+        "RHEA:11260",
+        "RHEA:11264",
+        "RHEA:11692",
+        "RHEA:13149",
+        "RHEA:15237",
+        "RHEA:16157",
+        "RHEA:16161",
+        "RHEA:24040",
+    ],
+)
+def test_nadh_or_nadph_parent_accepts_reduced_nicotinamide_donor_contexts(
+    rhea_id: str,
+) -> None:
+    reaction = _load_rhea_reaction(rhea_id)
+    assert OxidoreductaseActingOnNADHOrNADPH().check_membership(reaction).is_member is True
+
+
+def test_nadh_or_nadph_parent_rejects_nad_acceptor_dehydrogenase() -> None:
+    reaction = _load_rhea_reaction("RHEA:11784")
+    assert OxidoreductaseActingOnNADHOrNADPH().check_membership(reaction).is_member is False
+
+
+def test_short_chain_2_methyl_fatty_acyl_coa_dehydrogenase_accepts_reverse_cached_orientation() -> None:
+    reaction = _load_rhea_reaction("RHEA:44180")
+    assert ShortChain2MethylFattyAcylCoADehydrogenaseActivity().check_membership(reaction).is_member is True
 
 
 def test_short_chain_2_methyl_fatty_acyl_coa_dehydrogenase_requires_etf_pair() -> None:

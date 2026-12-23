@@ -38,6 +38,7 @@ from autarch.ontology.ligase import Ligase
 
 CHEBI_GLUTAMINE = "CHEBI:58359"
 CHEBI_GLUTAMATE = "CHEBI:29985"
+CHEBI_DEAMIDO_NAD = "CHEBI:58437"
 CHEBI_POLYPHOSPHATE = "CHEBI:16838"
 
 
@@ -69,7 +70,6 @@ class CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor(Ligase):
     }
     EXCLUDED_CHEBIS = {
         CHEBI_O2,
-        CHEBI_NAD_PLUS,
         CHEBI_NADH,
         CHEBI_NADP_PLUS,
         CHEBI_NADPH,
@@ -126,7 +126,7 @@ class CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor(Ligase):
             for participant in left_participants + right_participants
             if participant.chebi_id
         }
-        if chebis & self.EXCLUDED_CHEBIS:
+        if self._has_external_redox_or_oxygen(chebis):
             return ClassificationResult(
                 is_member=False,
                 explanation="External redox or oxygen chemistry indicates another ligase branch",
@@ -198,6 +198,12 @@ class CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor(Ligase):
             for participant in right_participants
         )
         return has_ntp and has_spent_nucleotide and has_phosphate_product
+
+    @classmethod
+    def _has_external_redox_or_oxygen(cls, chebis: set[str]) -> bool:
+        if chebis & cls.EXCLUDED_CHEBIS:
+            return True
+        return CHEBI_NAD_PLUS in chebis and CHEBI_DEAMIDO_NAD not in chebis
 
     @classmethod
     def _has_productive_n_transfer(

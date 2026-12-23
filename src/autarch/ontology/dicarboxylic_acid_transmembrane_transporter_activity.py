@@ -41,10 +41,10 @@ class DicarboxylicAcidTransmembraneTransporterActivity(
                 is_member=False,
                 explanation="No substantive dicarboxylic-acid substrate detected",
             )
-        if not all(is_dicarboxylic_acid(participant) for participant in substantive):
+        if not any(is_dicarboxylic_acid(participant) for participant in substantive):
             return ClassificationResult(
                 is_member=False,
-                explanation="Transported substrate is not consistently dicarboxylic-acid-like",
+                explanation="No transported substrate has a dicarboxylic-acid core",
             )
         return ClassificationResult(
             is_member=True,

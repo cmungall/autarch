@@ -40,6 +40,7 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcce
     OXIDIZED_IRON_SULFUR_CHEBIS = {"CHEBI:33737", "CHEBI:33722"}
     REDUCED_IRON_SULFUR_CHEBIS = {"CHEBI:33738", "CHEBI:33723"}
     KETO_ACID_PATTERN = Chem.MolFromSmarts("[CX3](=O)[CX3](=O)")
+    CARBOXYL_PATTERN = Chem.MolFromSmarts("[CX3](=O)[O;H1,X1-]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check for iron-sulfur-dependent oxidation of aldehyde/oxo donors."""
@@ -58,7 +59,8 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcce
             )
 
         if any(
-            participant.chebi_id in {
+            participant.chebi_id
+            in {
                 CHEBI_NAD_PLUS,
                 CHEBI_NADP_PLUS,
                 CHEBI_NADH,
@@ -76,12 +78,14 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcce
         left_core = [
             participant
             for participant in reaction.left_participants
-            if participant.chebi_id not in self.OXIDIZED_IRON_SULFUR_CHEBIS | {CHEBI_H2O, CHEBI_H_PLUS}
+            if participant.chebi_id
+            not in self.OXIDIZED_IRON_SULFUR_CHEBIS | {CHEBI_H2O, CHEBI_H_PLUS}
         ]
         right_core = [
             participant
             for participant in reaction.right_participants
-            if participant.chebi_id not in self.REDUCED_IRON_SULFUR_CHEBIS | {CHEBI_H_PLUS}
+            if participant.chebi_id
+            not in self.REDUCED_IRON_SULFUR_CHEBIS | {CHEBI_H_PLUS}
         ]
         if not left_core or not right_core:
             return ClassificationResult(
@@ -89,19 +93,35 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcce
                 explanation="No non-cofactor donor/product pair to evaluate",
             )
 
-        donor_kinds = {kind for participant in left_core for kind in self._donor_kinds(participant)}
+        donor_kinds = {
+            kind for participant in left_core for kind in self._donor_kinds(participant)
+        }
         if not donor_kinds:
             return ClassificationResult(
                 is_member=False,
                 explanation="No aldehyde or oxo donor detected on the substrate side",
             )
 
-        has_thioester_product = any(participant.is_thioester() for participant in right_core)
-        has_carboxylate_product = any(participant.is_carboxylic_acid() for participant in right_core)
-        has_co2_product = any(participant.chebi_id == CHEBI_CO2 for participant in right_core)
-        has_oxidized_product = has_thioester_product or (
-            {"aldehyde", "formate", "co"} & donor_kinds and (has_carboxylate_product or has_co2_product)
-        ) or ("keto_acid" in donor_kinds and (has_thioester_product or has_co2_product))
+        has_thioester_product = any(
+            participant.is_thioester() for participant in right_core
+        )
+        has_new_carboxylate_product = self._carboxyl_count(
+            right_core
+        ) > self._carboxyl_count(left_core)
+        has_co2_product = any(
+            participant.chebi_id == CHEBI_CO2 for participant in right_core
+        )
+        has_oxidized_product = (
+            has_thioester_product
+            or (
+                {"aldehyde", "formate", "co"} & donor_kinds
+                and (has_new_carboxylate_product or has_co2_product)
+            )
+            or (
+                "keto_acid" in donor_kinds
+                and (has_thioester_product or has_co2_product)
+            )
+        )
         if not has_oxidized_product:
             return ClassificationResult(
                 is_member=False,
@@ -124,11 +144,27 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcce
         if is_aldehyde(participant.smiles, participant.chebi_id):
             kinds.add("aldehyde")
         mol = participant.get_mol()
-        if mol is not None and cls.KETO_ACID_PATTERN is not None and mol.HasSubstructMatch(cls.KETO_ACID_PATTERN):
+        if (
+            mol is not None
+            and cls.KETO_ACID_PATTERN is not None
+            and mol.HasSubstructMatch(cls.KETO_ACID_PATTERN)
+        ):
             kinds.add("keto_acid")
         if mol is not None and cls._is_formyl_heteroatom_adduct(mol):
             kinds.add("formate")
         return kinds
+
+    @classmethod
+    def _carboxyl_count(cls, participants: list[Participant]) -> int:
+        """Count carboxyl groups across participants."""
+        if cls.CARBOXYL_PATTERN is None:
+            return 0
+        count = 0
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is not None:
+                count += len(mol.GetSubstructMatches(cls.CARBOXYL_PATTERN))
+        return count
 
     @staticmethod
     def _is_formyl_heteroatom_adduct(mol: Chem.Mol) -> bool:
@@ -140,9 +176,15 @@ class OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcce
             hydrogen_count = atom.GetTotalNumHs()
             for bond in atom.GetBonds():
                 neighbor = bond.GetOtherAtom(atom)
-                if neighbor.GetAtomicNum() == 8 and bond.GetBondType() == Chem.BondType.DOUBLE:
+                if (
+                    neighbor.GetAtomicNum() == 8
+                    and bond.GetBondType() == Chem.BondType.DOUBLE
+                ):
                     oxygen_neighbors += 1
-                if neighbor.GetAtomicNum() in {7, 8, 16} and bond.GetBondType() == Chem.BondType.SINGLE:
+                if (
+                    neighbor.GetAtomicNum() in {7, 8, 16}
+                    and bond.GetBondType() == Chem.BondType.SINGLE
+                ):
                     hetero_single = True
             if oxygen_neighbors == 1 and hetero_single and hydrogen_count >= 1:
                 return True

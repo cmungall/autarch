@@ -7,12 +7,16 @@ from typing_extensions import TypedDict
 from autarch.datamodel import Participant, PolymerType, Reaction
 from autarch.molecules import (
     CHEBI_ADP,
+    CHEBI_AMP,
     CHEBI_ATP,
     CHEBI_CO2,
+    CHEBI_DIPHOSPHATE,
     CHEBI_H2O,
     CHEBI_H_PLUS,
+    CHEBI_NADH,
     CHEBI_NADPH,
     CHEBI_NADP_PLUS,
+    CHEBI_NAD_PLUS,
     CHEBI_O2,
     CHEBI_PHOSPHATE,
 )
@@ -20,6 +24,9 @@ from autarch.ontology.carbon_nitrogen_ligase_with_glutamine_as_amido_n_donor imp
     CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor,
 )
 from autarch.ontology.ether_hydrolase import EtherHydrolase
+from autarch.ontology.hydrolase_acting_on_halide_bonds import (
+    HydrolaseActingOnHalideBonds,
+)
 from autarch.ontology.hydrolase_acting_on_halide_bonds_in_c_halide_compounds import (
     HydrolaseActingOnHalideBondsInCHalideCompounds,
 )
@@ -49,7 +56,24 @@ ATP_SMILES = (
 ADP_SMILES = (
     "NC1=NC=NC2=C1N=CN2[C@@H]1O[C@H](COP(=O)([O-])OP(=O)([O-])[O-])[C@@H](O)[C@H]1O"
 )
+AMP_SMILES = "NC1=NC=NC2=C1N=CN2[C@@H]1O[C@H](COP(=O)([O-])[O-])[C@@H](O)[C@H]1O"
 PHOSPHATE_SMILES = "O=P([O-])([O-])[O-]"
+DIPHOSPHATE_SMILES = "O=P([O-])([O-])OP(=O)([O-])[O-]"
+DEAMIDO_NAD_SMILES = (
+    "O=C([O-])C1=CC=C[N+]([C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])"
+    "OC[C@H]3O[C@@H](N4C=NC5=C4N=CN=C5N)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)=C1"
+)
+NAD_PLUS_SMILES = (
+    "NC(=O)C1=CC=C[N+]([C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])"
+    "OC[C@H]3O[C@@H](N4C=NC5=C4N=CN=C5N)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)=C1"
+)
+NADH_SMILES = (
+    "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)([O-])OP(=O)([O-])"
+    "OC[C@H]3O[C@@H](N4C=NC5=C4N=CN=C5N)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1"
+)
+CHEBI_DEAMIDO_NAD = "CHEBI:58437"
+CHEBI_GLUTAMINE = "CHEBI:58359"
+CHEBI_GLUTAMATE = "CHEBI:29985"
 
 
 def _reaction(left: list[ParticipantInput], right: list[ParticipantInput]) -> Reaction:
@@ -92,6 +116,25 @@ def test_ec_184_positive_disulfide_acceptor_redox() -> None:
     assert "disulfide" in result.explanation.lower()
 
 
+def test_ec_184_positive_mixed_disulfide_exchange() -> None:
+    cls = OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {"smiles": "CSSC", "name": "dimethyl disulfide"},
+            {"smiles": "CCS", "name": "ethanethiol"},
+        ],
+        right=[
+            {"smiles": "CSSCC", "name": "ethyl methyl disulfide"},
+            {"smiles": "CS", "name": "methanethiol"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "disulfide" in result.explanation.lower()
+
+
 def test_ec_184_rejects_nadph_linked_sulfur_redox() -> None:
     cls = OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor()
     reaction = _reaction(
@@ -116,6 +159,49 @@ def test_ec_184_rejects_nadph_linked_sulfur_redox() -> None:
     result = cls.check_membership_impl(reaction)
 
     assert result.is_member is False
+
+
+def test_ec_184_rejects_thiosulfate_sulfurtransferase_boundary() -> None:
+    cls = OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": "CHEBI:33542", "smiles": "[H]SS(=O)(=O)[O-]", "name": "thiosulfate"},
+            {"smiles": "NCCS", "name": "glutathione", "count": 2},
+        ],
+        right=[
+            {"smiles": "NCCSSCCN", "name": "glutathione disulfide"},
+            {"smiles": "[H][S-]", "name": "hydrogen sulfide"},
+            {"smiles": "O=S([O-])[O-]", "name": "sulfite"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 2},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "thiosulfate" in result.explanation.lower()
+
+
+def test_ec_184_rejects_atp_coupled_sulfiredoxin_boundary() -> None:
+    cls = OxidoreductaseActingOnASulfurGroupOfDonorsDisulfideAsAcceptor()
+    reaction = _reaction(
+        left=[
+            {"smiles": "CS(=O)[O-]", "name": "S-hydroxy-S-oxy cysteine"},
+            {"smiles": "CS", "name": "protein thiol", "count": 2},
+            {"chebi_id": CHEBI_ATP, "name": "ATP"},
+        ],
+        right=[
+            {"smiles": "CSO", "name": "S-hydroxy cysteine"},
+            {"smiles": "CSSC", "name": "protein disulfide"},
+            {"chebi_id": CHEBI_ADP, "name": "ADP"},
+            {"chebi_id": CHEBI_PHOSPHATE, "name": "phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "ntp" in result.explanation.lower()
 
 
 def test_ec_332_positive_epoxide_hydrolysis() -> None:
@@ -197,6 +283,56 @@ def test_ec_635_positive_glutamine_dependent_amidation() -> None:
     assert "glutamine" in result.explanation.lower()
 
 
+def test_ec_635_positive_deamido_nad_synthetase() -> None:
+    cls = CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_DEAMIDO_NAD, "smiles": DEAMIDO_NAD_SMILES, "name": "deamido-NAD(+)"},
+            {"chebi_id": CHEBI_GLUTAMINE, "smiles": "NC(=O)CC[C@H]([NH3+])C(=O)[O-]", "name": "L-glutamine"},
+            {"chebi_id": CHEBI_ATP, "smiles": ATP_SMILES, "name": "ATP"},
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_GLUTAMATE, "smiles": "[NH3+][C@@H](CCC(=O)[O-])C(=O)[O-]", "name": "L-glutamate"},
+            {"chebi_id": CHEBI_AMP, "smiles": AMP_SMILES, "name": "AMP"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "smiles": DIPHOSPHATE_SMILES, "name": "diphosphate"},
+            {"chebi_id": CHEBI_NAD_PLUS, "smiles": NAD_PLUS_SMILES, "name": "NAD(+)"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "glutamine" in result.explanation.lower()
+
+
+def test_ec_635_rejects_nad_redox_context() -> None:
+    cls = CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor()
+    reaction = _reaction(
+        left=[
+            {"smiles": "CC(=O)[O-]", "name": "acetate"},
+            {"chebi_id": CHEBI_GLUTAMINE, "smiles": "NC(=O)CC[C@H]([NH3+])C(=O)[O-]", "name": "L-glutamine"},
+            {"chebi_id": CHEBI_ATP, "smiles": ATP_SMILES, "name": "ATP"},
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+            {"chebi_id": CHEBI_NAD_PLUS, "smiles": NAD_PLUS_SMILES, "name": "NAD(+)"},
+        ],
+        right=[
+            {"smiles": "CC(N)=O", "name": "acetamide"},
+            {"chebi_id": CHEBI_GLUTAMATE, "smiles": "[NH3+][C@@H](CCC(=O)[O-])C(=O)[O-]", "name": "L-glutamate"},
+            {"chebi_id": CHEBI_AMP, "smiles": AMP_SMILES, "name": "AMP"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "smiles": DIPHOSPHATE_SMILES, "name": "diphosphate"},
+            {"chebi_id": CHEBI_NADH, "smiles": NADH_SMILES, "name": "NADH"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+    assert "redox" in result.explanation.lower()
+
+
 def test_ec_635_rejects_ammonia_ligase_branch() -> None:
     cls = CarbonNitrogenLigaseWithGlutamineAsAmidoNDonor()
     reaction = _reaction(
@@ -246,6 +382,33 @@ def test_ec_11312_positive_internal_monooxygenase() -> None:
     assert "internal monooxygenase" in result.explanation.lower()
 
 
+def test_ec_11312_accepts_anionic_amide_luciferin_product() -> None:
+    cls = (
+        OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfOneAtomOfOxygenInternalMonooxygenasesOrInternalMixedFunctionOxidases()
+    )
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": "[NH3+][C@@H](CC1=CC=CC=C1)C(=O)[O-]",
+                "name": "amino acid luciferin analog",
+            },
+            {"chebi_id": CHEBI_O2, "smiles": "O=O", "name": "dioxygen"},
+        ],
+        right=[
+            {
+                "smiles": "O=C([N-])CC1=CC=CC=C1",
+                "name": "anionic amide product",
+            },
+            {"chebi_id": CHEBI_CO2, "smiles": "O=C=O", "name": "carbon dioxide"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+
+
 def test_ec_11312_rejects_nadph_monooxygenase() -> None:
     cls = (
         OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfOneAtomOfOxygenInternalMonooxygenasesOrInternalMixedFunctionOxidases()
@@ -289,6 +452,77 @@ def test_ec_381_positive_haloalkane_hydrolysis() -> None:
     assert "halide" in result.explanation.lower()
 
 
+def test_ec_381_accepts_polyhalomethane_carbonyl_hydrolysis() -> None:
+    cls = HydrolaseActingOnHalideBondsInCHalideCompounds()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:17194",
+                "smiles": "ClCBr",
+                "name": "bromochloromethane",
+            },
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {"chebi_id": "CHEBI:15858", "smiles": "[Br-]", "name": "bromide"},
+            {
+                "chebi_id": "CHEBI:16842",
+                "smiles": "[H]C([H])=O",
+                "name": "formaldehyde",
+            },
+            {"chebi_id": "CHEBI:17996", "smiles": "[Cl-]", "name": "chloride"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 2},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "carbonyl" in result.explanation.lower()
+
+
+def test_ec_381_rejects_single_halide_carbonyl_conversion() -> None:
+    cls = HydrolaseActingOnHalideBondsInCHalideCompounds()
+    reaction = _reaction(
+        left=[
+            {"smiles": "OCCBr", "name": "2-bromoethanol"},
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {"smiles": "CC=O", "name": "acetaldehyde"},
+            {"chebi_id": "CHEBI:15858", "smiles": "[Br-]", "name": "bromide"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_ec_381_rejects_dichloromethane_carbonyl_lyase_boundary() -> None:
+    cls = HydrolaseActingOnHalideBondsInCHalideCompounds()
+    reaction = _reaction(
+        left=[
+            {"smiles": "ClCCl", "name": "dichloromethane"},
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {
+                "chebi_id": "CHEBI:16842",
+                "smiles": "[H]C([H])=O",
+                "name": "formaldehyde",
+            },
+            {"chebi_id": "CHEBI:17996", "smiles": "[Cl-]", "name": "chloride", "count": 2},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 2},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
 def test_ec_381_rejects_reductive_dehalogenation() -> None:
     cls = HydrolaseActingOnHalideBondsInCHalideCompounds()
     reaction = _reaction(
@@ -299,6 +533,97 @@ def test_ec_381_rejects_reductive_dehalogenation() -> None:
         right=[
             {"smiles": "CCCCCC", "name": "hexane"},
             {"chebi_id": "CHEBI:17996", "smiles": "[Cl-]", "name": "chloride"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
+
+
+def test_ec_38_parent_accepts_mixed_polyhalomethane_hydrolysis() -> None:
+    cls = HydrolaseActingOnHalideBonds()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:17194",
+                "smiles": "ClCBr",
+                "name": "bromochloromethane",
+            },
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {"chebi_id": "CHEBI:15858", "smiles": "[Br-]", "name": "bromide"},
+            {
+                "chebi_id": "CHEBI:16842",
+                "smiles": "[H]C([H])=O",
+                "name": "formaldehyde",
+            },
+            {"chebi_id": "CHEBI:17996", "smiles": "[Cl-]", "name": "chloride"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 2},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "c-halide child" in result.explanation.lower()
+
+
+def test_ec_38_parent_accepts_phosphorus_fluoride_hydrolysis() -> None:
+    cls = HydrolaseActingOnHalideBonds()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:17941",
+                "smiles": "CC(C)OP(=O)(F)OC(C)C",
+                "name": "diisopropyl fluorophosphate",
+            },
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {
+                "chebi_id": "CHEBI:57896",
+                "smiles": "CC(C)OP(=O)([O-])OC(C)C",
+                "name": "diisopropyl phosphate",
+            },
+            {"chebi_id": "CHEBI:17051", "smiles": "[F-]", "name": "fluoride"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron", "count": 2},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "phosphorus-halide" in result.explanation.lower()
+
+
+def test_ec_38_parent_rejects_halogenated_ester_hydrolysis_without_halide_release() -> None:
+    cls = HydrolaseActingOnHalideBonds()
+    reaction = _reaction(
+        left=[
+            {
+                "smiles": (
+                    "CC1(C)[C@@H](C=C(Cl)Cl)[C@@H]1C(=O)"
+                    "OCC1=CC(OC2=CC=CC=C2)=CC=C1"
+                ),
+                "name": "(-)-trans-permethrin",
+            },
+            {"chebi_id": CHEBI_H2O, "smiles": "O", "name": "water"},
+        ],
+        right=[
+            {
+                "smiles": "OCC1=CC(OC2=CC=CC=C2)=CC=C1",
+                "name": "(3-phenoxyphenyl)methanol",
+            },
+            {
+                "smiles": "CC1(C)[C@@H](C=C(Cl)Cl)[C@@H]1C(=O)[O-]",
+                "name": (
+                    "(1S,3R)-3-(2,2-dichlorovinyl)-2,2-"
+                    "dimethylcyclopropanecarboxylate"
+                ),
+            },
             {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
         ],
     )

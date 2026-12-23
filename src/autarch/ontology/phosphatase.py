@@ -17,28 +17,19 @@ Participant.is_phosphorylated() instead of name-based matching for substrate
 detection.
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
+from rdkit import Chem
+from rdkit.Chem.MolStandardize import rdMolStandardize
+
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.hydrolase import Hydrolase
-from autarch.ontology.reaction_diff import ReactionDiff
-from autarch.pattern_dsl import var, optional, match_patterns
 from autarch.molecules import (
-    CHEBI_ADP,
-    CHEBI_AMP,
-    CHEBI_ATP,
-    CHEBI_DIPHOSPHATE,
-    CHEBI_GDP,
-    CHEBI_GTP,
     CHEBI_H2O,
+    CHEBI_H_PLUS,
     CHEBI_PHOSPHATE,
-    adp,
-    amp,
-    atp,
-    diphosphate,
-    h_plus,
-    p,
-    phosphate,
-    water,
 )
+
+
+TAUTOMER_ENUMERATOR = rdMolStandardize.TautomerEnumerator()
 
 
 class Phosphatase(Hydrolase):
@@ -47,31 +38,20 @@ class Phosphatase(Hydrolase):
     Examples:
     - Protein phosphatases: phospho-protein + H2O → protein + phosphate
     - Glucose-6-phosphatase: glucose-6-P + H2O → glucose + Pi
-    - ATPases: ATP + H2O → ADP + Pi (energy-transducing)
-    - Phospholipases: when acting on phosphate groups
+    - Phosphomonoesterases that cleave C-O-P bonds and release phosphate
     """
 
     GO_ID = "GO:0016791"  # phosphatase activity
     EC_NUMBER_PREFIX = "3.1.3.-"
-
-    # Define patterns using DSL
-    PATTERNS: list[Reaction] = [
-        # Generic phosphate removal: phospho-substrate + H2O → substrate + Pi
-        var("phospho_substrate") + p(water)
-        >> var("substrate") + p(phosphate) + optional(h_plus),
-        # Diphosphate removal: substrate + H2O → product + PPi
-        var("substrate") + p(water)
-        >> var("product") + p(diphosphate) + optional(h_plus),
-        # ATP hydrolysis (ATPase, also a phosphatase): ATP + H2O → ADP + Pi
-        p(atp) + p(water) >> p(adp) + p(phosphate) + optional(h_plus),
-        # ADP hydrolysis: ADP + H2O → AMP + Pi
-        p(adp) + p(water) >> p(amp) + p(phosphate) + optional(h_plus),
-        # ATP to AMP: ATP + H2O → AMP + PPi
-        p(atp) + p(water) >> p(amp) + p(diphosphate) + optional(h_plus),
-        # Multiple substrates with phosphate removal
-        var("substrate1") + var("substrate2") + p(water)
-        >> var("product1") + var("product2") + p(phosphate) + optional(h_plus),
-    ]
+    PHOSPHOPROTEIN_RESIDUE_IDS = {
+        "CHEBI:61978",  # O-phospho-L-tyrosine residue
+        "CHEBI:83421",  # O-phospho-L-serine residue
+        "CHEBI:64837",  # N(pros)-phospho-L-histidine residue
+        "CHEBI:83586",  # N(tele)-phospho-L-histidine residue
+        "CHEBI:83226",  # N(omega)-phospho-L-arginine residue
+        "CHEBI:61977",  # O-phospho-L-threonine residue
+    }
+    PHOSPHATE_PRODUCT_IDS = {CHEBI_PHOSPHATE, "CHEBI:16838", "CHEBI:18367"}
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is a phosphatase using pattern matching.
@@ -83,234 +63,279 @@ class Phosphatase(Hydrolase):
         4. Try pattern matching for specific phosphatase patterns
         5. Verify phosphorus-containing substrate on left side
         """
-        # First check if it's a hydrolase
-        parent_result = super().check_membership_impl(reaction)
-        if not parent_result.is_member:
-            return ClassificationResult(
-                is_member=False,
-                explanation=f"Not a hydrolase: {parent_result.explanation}",
-            )
-
-        # Must have water as reactant
-        water_in_reactants = any(
-            p.chebi_id == CHEBI_H2O for p in reaction.left_participants
+        exact_residue_result = self._check_exact_phosphoprotein_residue(
+            reaction.left_participants,
+            reaction.right_participants,
         )
-        if not water_in_reactants:
+        if exact_residue_result.is_member:
+            return exact_residue_result
+
+        reverse_exact_residue_result = self._check_exact_phosphoprotein_residue(
+            reaction.right_participants,
+            reaction.left_participants,
+        )
+        if reverse_exact_residue_result.is_member:
             return ClassificationResult(
-                is_member=False,
-                explanation="No water consumption - not hydrolytic phosphate removal",
+                is_member=True,
+                explanation=(
+                    f"{reverse_exact_residue_result.explanation} "
+                    "(reverse reaction orientation)"
+                ),
             )
 
-        # Check for free phosphate/diphosphate production (RIGHT side only)
-        # Note: RHEA uses CHEBI:16838 ("polyphosphate") for orthophosphate products
-        phosphate_chebis = {
-            CHEBI_PHOSPHATE,  # phosphate (CHEBI:43474)
-            "CHEBI:16838",  # polyphosphate - RHEA uses this for orthophosphate!
-            "CHEBI:18367",  # phosphate(3-)
-        }
+        phosphomonoester_result = self._check_structural_phosphomonoester_hydrolysis(
+            reaction,
+        )
+        if phosphomonoester_result.is_member:
+            return phosphomonoester_result
 
-        diphosphate_chebis = {
-            CHEBI_DIPHOSPHATE,  # diphosphate (CHEBI:33019)
-            "CHEBI:18036",  # triphosphate(5-)
-        }
-
-        produces_phosphate = any(
-            p.chebi_id in phosphate_chebis for p in reaction.right_participants
+        return ClassificationResult(
+            is_member=False,
+            explanation="No exact residue or structural phosphomonoester hydrolysis evidence",
         )
 
-        produces_diphosphate = any(
-            p.chebi_id in diphosphate_chebis for p in reaction.right_participants
+    @classmethod
+    def _check_exact_phosphoprotein_residue(
+        cls,
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> ClassificationResult:
+        """Recognize no-structure phosphoprotein residue dephosphorylation IDs."""
+        has_water = any(
+            participant.chebi_id == CHEBI_H2O for participant in left_participants
+        )
+        if not has_water:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Exact phosphoprotein residue rule requires water",
+            )
+
+        has_phosphate_product = any(
+            participant.chebi_id in cls.PHOSPHATE_PRODUCT_IDS
+            for participant in right_participants
+        )
+        if not has_phosphate_product:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Exact phosphoprotein residue rule requires phosphate release",
+            )
+
+        has_phosphoprotein_residue = any(
+            participant.chebi_id in cls.PHOSPHOPROTEIN_RESIDUE_IDS
+            for participant in left_participants
+        )
+        if not has_phosphoprotein_residue:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No exact phosphoprotein residue substrate detected",
+            )
+
+        return ClassificationResult(
+            is_member=True,
+            explanation="Phosphatase: exact phosphoprotein residue dephosphorylation",
         )
 
-        if not produces_phosphate and not produces_diphosphate:
+    @classmethod
+    def _check_structural_phosphomonoester_hydrolysis(
+        cls,
+        reaction: Reaction,
+    ) -> ClassificationResult:
+        """Recognize single-substrate phosphomonoester hydrolysis."""
+        if not any(
+            participant.chebi_id == CHEBI_H2O
+            for participant in reaction.left_participants
+        ):
             return ClassificationResult(
                 is_member=False,
-                explanation="No free phosphate/diphosphate produced - not dephosphorylation",
+                explanation="Structural phosphomonoester rule requires water",
             )
 
-        # CRITICAL EXCLUSION: Phosphoric anhydride hydrolases (EC 3.6.x.x) are NOT phosphatases
-        # Phosphatases (EC 3.1.3.x) cleave C-O-P bonds in phosphomonoesters
-        # NTPases/ATPases cleave P-O-P bonds in phosphoric anhydrides
-        # Pattern: NTP + H2O → NDP + Pi (cleaves terminal P-O-P bond)
-        # Pattern: NTP + H2O → NMP + PPi (cleaves both terminal P-O-P bonds)
-
-        # Nucleoside triphosphates (substrates for P-O-P hydrolysis)
-        NTP_CHEBIS = {
-            CHEBI_ATP,  # ATP
-            CHEBI_GTP,  # GTP
-            "CHEBI:15422",  # ATP (alternate)
-            "CHEBI:37565",  # UTP
-            "CHEBI:17677",  # CTP
-            "CHEBI:61481",  # dATP
-            "CHEBI:61429",  # dGTP
-            "CHEBI:61555",  # dCTP
-            "CHEBI:61560",  # dTTP
-            "CHEBI:60471",  # dUTP
-        }
-
-        # Nucleoside diphosphates (products of NTP hydrolysis)
-        NDP_CHEBIS = {
-            CHEBI_ADP,  # ADP
-            CHEBI_GDP,  # GDP
-            "CHEBI:17659",  # UDP
-            "CHEBI:17239",  # CDP
-            "CHEBI:58245",  # dADP
-            "CHEBI:58305",  # dGDP
-            "CHEBI:58593",  # dCDP
-            "CHEBI:58369",  # dTDP
-            "CHEBI:60471",  # dUDP
-        }
-
-        # Nucleoside monophosphates (products of NTP → NMP + PPi)
-        NMP_CHEBIS = {
-            CHEBI_AMP,  # AMP
-            "CHEBI:17345",  # GMP
-            "CHEBI:16695",  # UMP
-            "CHEBI:17361",  # CMP
-            "CHEBI:58245",  # dAMP
-            "CHEBI:58115",  # dGMP
-            "CHEBI:85643",  # dCMP
-            "CHEBI:63528",  # dTMP
-            "CHEBI:246422",  # dUMP
-        }
-
-        has_ntp = any(p.chebi_id in NTP_CHEBIS for p in reaction.left_participants)
-        has_ndp = any(p.chebi_id in NDP_CHEBIS for p in reaction.right_participants)
-        has_nmp = any(p.chebi_id in NMP_CHEBIS for p in reaction.right_participants)
-
-        # NTP + H2O → NDP + Pi is phosphoric anhydride hydrolysis, not phosphatase
-        if has_ntp and has_ndp and produces_phosphate:
+        if not any(
+            participant.chebi_id in cls.PHOSPHATE_PRODUCT_IDS
+            for participant in reaction.right_participants
+        ):
             return ClassificationResult(
                 is_member=False,
-                explanation="NTP → NDP + Pi (phosphoric anhydride hydrolase EC 3.6.x.x, not phosphatase EC 3.1.3.x)",
+                explanation="Structural phosphomonoester rule requires phosphate release",
             )
 
-        # NTP + H2O → NMP + PPi is also phosphoric anhydride hydrolysis
-        if has_ntp and has_nmp and produces_diphosphate:
+        left_reactive = [
+            participant
+            for participant in reaction.left_participants
+            if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+            if cls._is_informative_participant(participant)
+        ]
+        if len(left_reactive) != 1:
             return ClassificationResult(
                 is_member=False,
-                explanation="NTP → NMP + PPi (phosphoric anhydride hydrolase EC 3.6.x.x, not phosphatase EC 3.1.3.x)",
+                explanation="Structural phosphomonoester rule requires one substantive substrate",
             )
 
-        # Must NOT have phosphate in reactants (it should be produced, not consumed)
-        consumes_phosphate = any(
-            p.chebi_id in phosphate_chebis for p in reaction.left_participants
+        ignored_product_ids = cls.PHOSPHATE_PRODUCT_IDS | {CHEBI_H_PLUS, CHEBI_H2O}
+        right_reactive = [
+            participant
+            for participant in reaction.right_participants
+            if participant.chebi_id not in ignored_product_ids
+            if cls._is_informative_participant(participant)
+        ]
+        if len(right_reactive) != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Structural phosphomonoester rule requires one dephosphorylated product",
+            )
+
+        left_count = cls._phosphomonoester_center_count(left_reactive)
+        right_count = cls._phosphomonoester_center_count(right_reactive)
+        if left_count == 0 or right_count >= left_count:
+            return ClassificationResult(
+                is_member=False,
+                explanation="No phosphomonoester center is hydrolyzed",
+            )
+
+        right_product_key = cls._tautomer_insensitive_key(right_reactive[0])
+        if right_product_key not in cls._dephosphorylated_product_keys(
+            left_reactive[0],
+        ):
+            return ClassificationResult(
+                is_member=False,
+                explanation=(
+                    "Structural phosphomonoester rule requires the organic product "
+                    "to match direct dephosphorylation of the substrate"
+                ),
+            )
+
+        return ClassificationResult(
+            is_member=True,
+            explanation="Phosphatase: structural phosphomonoester hydrolysis with phosphate release",
         )
 
-        if consumes_phosphate:
-            return ClassificationResult(
-                is_member=False,
-                explanation="Phosphate consumed rather than produced - not dephosphorylation",
-            )
-
-        # Get reaction diff for additional analysis
-        diff = ReactionDiff(reaction)
-
-        # Check for phosphorus-containing molecules in reactants
-        # This includes ATP, ADP, AMP, and other phosphorylated compounds
-        phosphorus_containing_chebis = {
-            CHEBI_ATP,  # ATP
-            CHEBI_ADP,  # ADP
-            CHEBI_AMP,  # AMP
-            CHEBI_GTP,  # GTP
-            CHEBI_GDP,  # GDP
-            "CHEBI:4170",  # glucose-6-phosphate
-            # Add more as needed
-        }
-
-        has_phosphorus_substrate = False
-
-        # Check if any reactant contains phosphorus via ChEBI ID or SMARTS
-        for participant in reaction.left_participants:
-            if participant.chebi_id in phosphorus_containing_chebis:
-                has_phosphorus_substrate = True
-                break
-            # Use SMARTS-based phosphate detection (structural, not name-based)
-            if participant.is_phosphorylated():
-                has_phosphorus_substrate = True
-                break
-
-        # Also try element detection if molecules have formulas
-        if not has_phosphorus_substrate and "P" in diff.reactant_elements:
-            has_phosphorus_substrate = True
-
-        if not has_phosphorus_substrate:
-            return ClassificationResult(
-                is_member=False, explanation="No phosphorylated substrate in reactants"
-            )
-
-        # Apply exclusions for non-phosphatase reactions that also produce phosphate
-        
-        # Exclude transport reactions (ATP-powered ion transport)
-        # Skip ion transport detection - would need specific ChEBI IDs for ions
-        
-        # Exclude ligase reactions (ATP-powered bond formation)
-        # Pattern: multiple substrates + ATP → product + ADP + Pi
-        has_atp = any(p.chebi_id == CHEBI_ATP for p in reaction.left_participants)
-        has_adp = any(p.chebi_id == CHEBI_ADP for p in reaction.right_participants)
-        
-        if has_atp and has_adp:
-            # Count non-ATP, non-water substrates
-            non_atp_water_reactants = [
-                p for p in reaction.left_participants
-                if p.chebi_id not in {CHEBI_ATP, CHEBI_H2O}
-            ]
-            
-            # If there are 2+ other substrates, likely a ligase reaction
-            if len(non_atp_water_reactants) >= 2:
-                return ClassificationResult(
-                    is_member=False,
-                    explanation="ATP-powered synthesis - ligase not phosphatase"
+    @classmethod
+    def _phosphomonoester_center_count(
+        cls,
+        participants: list[Participant],
+    ) -> int:
+        total = 0
+        for participant in participants:
+            mol = participant.get_mol()
+            if mol is None:
+                continue
+            center_count = 0
+            for atom in mol.GetAtoms():
+                if atom.GetAtomicNum() != 15:
+                    continue
+                oxygen_neighbors = sum(
+                    1 for neighbor in atom.GetNeighbors() if neighbor.GetAtomicNum() == 8
                 )
-            
-            # Also check for patterns suggesting synthesis rather than hydrolysis
-            if len(non_atp_water_reactants) >= 1:
-                substrate = non_atp_water_reactants[0]
-                # Look for synthesis patterns
-                if substrate.name and any(pattern in substrate.name.lower() for pattern in [
-                    "proline", "pyruvate", "oxaloacetate", "methylhydantoin"  # common synthesis substrates
-                ]):
-                    return ClassificationResult(
-                        is_member=False,
-                        explanation="ATP-assisted synthesis - not simple phosphate hydrolysis"
-                    )
-                
-                # Synthesis product detection would need specific ChEBI IDs
+                if (
+                    oxygen_neighbors >= 3
+                    and cls._phosphate_organic_link_count(atom) == 1
+                ):
+                    center_count += 1
+            total += center_count * max(participant.count, 1)
+        return total
 
-        # Try to match patterns
-        match = match_patterns(reaction, self.PATTERNS, strict=False)
+    @classmethod
+    def _dephosphorylated_product_keys(cls, participant: Participant) -> set[str]:
+        """Return tautomer-normalized products from removing one phosphate ester."""
+        mol = participant.get_mol()
+        if mol is None:
+            return set()
 
-        # Build explanation based on what we found
-        extra_info = []
+        keys = set()
+        for atom in mol.GetAtoms():
+            if atom.GetAtomicNum() != 15:
+                continue
+            oxygen_neighbors = [
+                neighbor for neighbor in atom.GetNeighbors() if neighbor.GetAtomicNum() == 8
+            ]
+            if len(oxygen_neighbors) < 3:
+                continue
 
-        # Check if it's ATP/ADP hydrolysis (energy-transducing)
-        atp_chebis = {CHEBI_ATP, CHEBI_ADP, CHEBI_AMP}
-        has_atp = any(p.chebi_id in atp_chebis for p in reaction.left_participants)
+            linking_oxygens = [
+                oxygen
+                for oxygen in oxygen_neighbors
+                if cls._is_phosphate_organic_link(atom, oxygen)
+            ]
+            if len(linking_oxygens) != 1:
+                continue
 
-        if has_atp:
-            if CHEBI_ATP in [p.chebi_id for p in reaction.left_participants]:
-                if CHEBI_ADP in [p.chebi_id for p in reaction.right_participants]:
-                    extra_info.append("ATP→ADP")
-                elif CHEBI_AMP in [
-                    p.chebi_id for p in reaction.right_participants
-                ]:
-                    extra_info.append("ATP→AMP")
-            elif CHEBI_ADP in [p.chebi_id for p in reaction.left_participants]:
-                extra_info.append("ADP→AMP")
+            edited = Chem.RWMol(mol)
+            remove_atom_indices = {
+                atom.GetIdx(),
+                *(
+                    neighbor.GetIdx()
+                    for neighbor in atom.GetNeighbors()
+                    if neighbor.GetIdx() != linking_oxygens[0].GetIdx()
+                ),
+            }
+            for atom_index in sorted(remove_atom_indices, reverse=True):
+                edited.RemoveAtom(atom_index)
 
-        # Check if it's protein dephosphorylation (has nitrogen)
-        elif "N" in diff.reactant_elements:
-            extra_info.append("likely protein substrate")
+            key = cls._tautomer_insensitive_mol_key(edited.GetMol())
+            if key is not None:
+                keys.add(key)
+        return keys
 
-        # Check fragmentation
-        if diff.is_fragmentation:
-            extra_info.append("fragmentation")
+    @classmethod
+    def _is_phosphate_organic_link(
+        cls,
+        phosphorus: Chem.Atom,
+        oxygen: Chem.Atom,
+    ) -> bool:
+        """Return true when an O-P bond is the organic ester linkage."""
+        return any(
+            neighbor.GetIdx() != phosphorus.GetIdx()
+            and (
+                neighbor.GetAtomicNum() == 0
+                or (
+                    neighbor.GetAtomicNum() == 6
+                    and not cls._is_carbonyl_carbon(neighbor)
+                )
+            )
+            for neighbor in oxygen.GetNeighbors()
+        )
 
-        explanation = f"Phosphatase: phosphate removal ({diff.n_reactant_molecules}→{diff.n_product_molecules})"
-        if extra_info:
-            explanation += f", {'/'.join(extra_info)}"
+    @classmethod
+    def _tautomer_insensitive_key(cls, participant: Participant) -> str | None:
+        """Return a canonical structure key ignoring stereochemistry and tautomer form."""
+        mol = participant.get_mol()
+        if mol is None:
+            return None
+        return cls._tautomer_insensitive_mol_key(mol)
 
-        if match.matched:
-            explanation += " [pattern matched]"
+    @staticmethod
+    def _tautomer_insensitive_mol_key(mol: Chem.Mol) -> str:
+        Chem.SanitizeMol(mol)
+        tautomer = TAUTOMER_ENUMERATOR.Canonicalize(mol)
+        return Chem.MolToSmiles(tautomer, canonical=True, isomericSmiles=False)
 
-        return ClassificationResult(is_member=True, explanation=explanation)
+    @classmethod
+    def _phosphate_organic_link_count(cls, phosphorus: Chem.Atom) -> int:
+        links = 0
+        for oxygen in phosphorus.GetNeighbors():
+            if oxygen.GetAtomicNum() != 8:
+                continue
+            if cls._is_phosphate_organic_link(phosphorus, oxygen):
+                links += 1
+        return links
+
+    @staticmethod
+    def _is_carbonyl_carbon(atom: Chem.Atom) -> bool:
+        if atom.GetAtomicNum() != 6:
+            return False
+        return any(
+            bond.GetBondType() == Chem.BondType.DOUBLE
+            and bond.GetOtherAtom(atom).GetAtomicNum() == 8
+            for bond in atom.GetBonds()
+        )
+
+    @staticmethod
+    def _is_informative_participant(participant: Participant) -> bool:
+        return bool(
+            participant.chebi_id
+            or participant.smiles
+            or participant.inchi
+            or participant.polymer_type
+            or participant.linkage
+            or participant.monomer
+        )

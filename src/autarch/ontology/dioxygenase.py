@@ -5,6 +5,9 @@ from autarch.ontology.ec_prefix_aggregate import (
     aggregate_explicit_child_membership,
     aggregate_explicit_child_supports_evaluation,
 )
+from autarch.ontology.arachidonate_5_lipoxygenase_activity import (
+    Arachidonate5LipoxygenaseActivity,
+)
 from autarch.ontology.nitroarene_dioxygenase import NitroareneDioxygenase
 from autarch.ontology.oxidoreductase_acting_on_paired_donors_with_incorporation_or_reduction_of_molecular_oxygen_nadh_or_nadph_as_one_donor_and_incorporation_of_two_atoms_of_oxygen_into_one_donor import (
     OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfTwoAtomsOfOxygenIntoOneDonor,
@@ -23,6 +26,7 @@ class Dioxygenase(ReactionClass):
 
     GO_ID = "GO:0051213"
     CHILD_CLASSES = (
+        Arachidonate5LipoxygenaseActivity,
         TwoOxoglutarateDependentDioxygenase,
         OxidoreductaseActingOnSingleDonorsWithIncorporationOfMolecularOxygenIncorporationOfTwoAtomsOfOxygen,
         OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfTwoAtomsOfOxygenIntoOneDonor,

@@ -22,10 +22,10 @@ class Delta24SterolReductase(ReactionClass):
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
 
     REDUCED_TO_OXIDIZED = {
-        "CHEBI:134072": "CHEBI:147457",
-        "CHEBI:16113": "CHEBI:15889",
-        "CHEBI:15889": "CHEBI:147458",
-        "CHEBI:16114": "CHEBI:15890",
+        "CHEBI:17168": "CHEBI:16290",
+        "CHEBI:16113": "CHEBI:17737",
+        "CHEBI:17759": "CHEBI:27910",
+        "CHEBI:16608": "CHEBI:18252",
     }
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:

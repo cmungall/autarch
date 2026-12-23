@@ -21,13 +21,17 @@ Fixed false positives by excluding oxygenases. Key distinction:
 - Oxygenases: O2 atoms are incorporated into substrate (use NAD(P)H as reductant)
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.oxidoreductase import Oxidoreductase
 from autarch.pattern_dsl import var, optional
 from autarch.molecules import (
     oxygen, water, hydrogen_peroxide, h_plus, p,
-    CHEBI_O2, CHEBI_H2O,
 )
+
+CHEBI_FE_II = "CHEBI:29033"
+CHEBI_FE_III = "CHEBI:29034"
+CHEBI_NITRATE = "CHEBI:17632"
+CHEBI_NITRITE = "CHEBI:16301"
 
 
 class OxidoreductaseActingOnAHemeGroupOfDonors(Oxidoreductase):
@@ -41,6 +45,14 @@ class OxidoreductaseActingOnAHemeGroupOfDonors(Oxidoreductase):
 
     GO_ID = "GO:0016675"  # oxidoreductase activity, acting on a heme group of donors
     EC_NUMBER_PREFIX = "1.9.-.-"  # oxygen as acceptor
+    HEME_CHEBI_IDS = {
+        "CHEBI:17627",   # heme (generic)
+        "CHEBI:60344",   # heme b
+        "CHEBI:30413",   # heme c
+        "CHEBI:18070",   # cytochrome c (protein)
+        "CHEBI:18367",   # cytochrome (generic)
+    }
+    HEME_LABEL_PATTERNS = ("cytochrome", "heme", "haem", "ferricytochrome", "ferrocytochrome")
 
     # Define patterns using DSL with operator overloading
     # Type as list[Reaction] for mypy compatibility
@@ -69,70 +81,84 @@ class OxidoreductaseActingOnAHemeGroupOfDonors(Oxidoreductase):
 
         Strategy:
         1. MUST involve heme/cytochrome (by ChEBI ID or label pattern)
-        2. Must be an oxidoreductase (parent class)
-        3. O2 involvement is optional for this GO term (some are non-O2)
+        2. Reduced heme/cytochrome must act as the electron donor
+        3. Supported acceptors are nitrate or free Fe(III)
         """
-        # Use RHEA label for pattern matching
         label_lower = reaction.label.lower() if reaction.label else ""
 
-        # CRITICAL: This GO term specifically requires heme/cytochrome involvement
-        # Without heme indicators, we cannot classify as GO:0016675
-
-        # Heme/cytochrome ChEBI IDs
-        # NOTE: CHEBI:29033/29034 are iron ions, NOT cytochromes (data quality issue)
-        # The cytochrome context is in RHEA labels but lost in participant data
-        HEME_CHEBI_IDS = {
-            "CHEBI:17627",   # heme (generic)
-            "CHEBI:60344",   # heme b
-            "CHEBI:30413",   # heme c
-            "CHEBI:18070",   # cytochrome c (protein)
-            "CHEBI:18367",   # cytochrome (generic)
-            # NOT CHEBI:29033/29034 - those are just Fe2+/Fe3+ ions
-        }
-
-        # Check for heme/cytochrome by ChEBI ID
-        has_heme_chebi = any(
-            p.chebi_id in HEME_CHEBI_IDS
-            for p in reaction.left_participants + reaction.right_participants
-        )
-
-        # Check for heme/cytochrome in label (not p.name)
-        heme_patterns = ["cytochrome", "heme", "haem", "ferricytochrome", "ferrocytochrome"]
-        has_heme_label = any(pat in label_lower for pat in heme_patterns)
-
-        if not (has_heme_chebi or has_heme_label):
+        if not self._has_heme_context(reaction, label_lower):
             return ClassificationResult(
                 is_member=False,
                 explanation="No heme/cytochrome involvement - GO:0016675 requires heme group donors"
             )
 
-        # Check if it's an oxidoreductase (parent class)
-        parent_result = super().check_membership_impl(reaction)
-        if not parent_result.is_member:
+        forward = self._check_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+            label_lower,
+        )
+        if forward.is_member:
+            return forward
+
+        reverse = self._check_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+            label_lower,
+        )
+        if reverse.is_member:
             return ClassificationResult(
-                is_member=False,
-                explanation=f"Not an oxidoreductase: {parent_result.explanation}",
+                is_member=True,
+                explanation=f"{reverse.explanation} (reverse reaction orientation)",
             )
 
-        # At this point we have heme involvement and oxidoreductase chemistry
-        # Build explanation based on specific indicators
-        explanation = "Heme-dependent oxidoreductase"
+        return forward
 
-        # Check for O2 involvement (common in cytochrome oxidases)
-        has_o2 = any(
-            p.chebi_id == CHEBI_O2
-            for p in reaction.left_participants
+    def _check_direction(
+        self,
+        donor_side: list[Participant],
+        product_side: list[Participant],
+        label_lower: str,
+    ) -> ClassificationResult:
+        if self._has_nitrate_acceptor(donor_side, product_side):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Heme-group donor oxidoreductase: reduced cytochrome reduces nitrate to nitrite",
+            )
+
+        if self._has_ferric_iron_acceptor(label_lower):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Heme-group donor oxidoreductase: reduced cytochrome reduces Fe(III)",
+            )
+
+        return ClassificationResult(
+            is_member=False,
+            explanation="Heme/cytochrome present, but not a supported heme-donor nitrate or Fe(III) acceptor branch",
         )
 
-        if has_o2:
-            produces_water = any(
-                p.chebi_id == CHEBI_H2O for p in reaction.right_participants
-            )
-            if produces_water:
-                explanation = "Cytochrome oxidase: heme + O2 → H2O"
-            else:
-                explanation = "Heme-dependent oxidase with O2"
-        else:
-            explanation = "Heme-dependent oxidoreductase (non-O2)"
+    def _has_heme_context(self, reaction: Reaction, label_lower: str) -> bool:
+        return any(
+            participant.chebi_id in self.HEME_CHEBI_IDS
+            for participant in reaction.left_participants + reaction.right_participants
+        ) or any(pattern in label_lower for pattern in self.HEME_LABEL_PATTERNS)
 
-        return ClassificationResult(is_member=True, explanation=explanation)
+    @staticmethod
+    def _has_nitrate_acceptor(
+        donor_side: list[Participant],
+        product_side: list[Participant],
+    ) -> bool:
+        donor_ids = {participant.chebi_id for participant in donor_side}
+        product_ids = {participant.chebi_id for participant in product_side}
+        return (
+            CHEBI_FE_II in donor_ids
+            and CHEBI_NITRATE in donor_ids
+            and CHEBI_FE_III in product_ids
+            and CHEBI_NITRITE in product_ids
+        )
+
+    @staticmethod
+    def _has_ferric_iron_acceptor(label_lower: str) -> bool:
+        return (
+            "fe(3+) + fe(ii)-[cytochrome" in label_lower
+            and "= fe(2+) + fe(iii)-[cytochrome" in label_lower
+        )

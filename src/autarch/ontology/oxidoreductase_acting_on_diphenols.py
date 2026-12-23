@@ -9,8 +9,17 @@ These enzymes use quinol/diphenol substrates as electron donors:
 - Cytochrome bc1 complex: ubiquinol + cytochrome c
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
+from autarch.molecules import (
+    CHEBI_NADH,
+    CHEBI_NADPH,
+    CHEBI_NADP_PLUS,
+    CHEBI_NAD_PLUS,
+)
 from autarch.ontology.oxidoreductase import Oxidoreductase
+from autarch.ontology.oxidoreductase_acting_on_diphenols_and_related_substances_as_donors_oxygen_as_acceptor import (
+    OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAcceptor,
+)
 
 # Quinol/quinone pairs (EC 1.10 substrates)
 CHEBI_UBIQUINOL = "CHEBI:17976"       # reduced ubiquinone (QH2)
@@ -18,21 +27,7 @@ CHEBI_UBIQUINONE = "CHEBI:16389"      # oxidized ubiquinone (Q)
 CHEBI_PLASTOQUINOL = "CHEBI:28108"    # reduced plastoquinone (PQH2)
 CHEBI_PLASTOQUINONE = "CHEBI:27594"   # oxidized plastoquinone (PQ)
 CHEBI_MENAQUINOL = "CHEBI:18151"      # reduced menaquinone
-CHEBI_MENAQUINONE = "CHEBI:18151"     # menaquinone (vitamin K2)
-CHEBI_CATECHOL = "CHEBI:18135"        # catechol (1,2-benzenediol)
-CHEBI_ASCORBATE = "CHEBI:29073"       # ascorbate (vitamin C)
-CHEBI_DEHYDROASCORBATE = "CHEBI:17242"  # dehydroascorbate
-
-# All diphenol/quinol donor species
-DIPHENOL_DONORS = {
-    CHEBI_UBIQUINOL,
-    CHEBI_UBIQUINONE,
-    CHEBI_PLASTOQUINOL,
-    CHEBI_PLASTOQUINONE,
-    CHEBI_CATECHOL,
-    CHEBI_ASCORBATE,
-    CHEBI_DEHYDROASCORBATE,
-}
+CHEBI_MENAQUINONE = "CHEBI:16374"     # menaquinone (vitamin K2)
 
 
 class OxidoreductaseActingOnDiphenols(Oxidoreductase):
@@ -53,18 +48,29 @@ class OxidoreductaseActingOnDiphenols(Oxidoreductase):
 
     GO_ID = "GO:0016679"  # oxidoreductase activity, acting on diphenols and related substances as donors
     EC_NUMBER_PREFIX = "1.10.-.-"
+    NICOTINAMIDE_OXIDIZED = {CHEBI_NAD_PLUS, CHEBI_NADP_PLUS}
+    NICOTINAMIDE_REDUCED = {CHEBI_NADH, CHEBI_NADPH}
+    QUINOL_QUINONE_LABEL_PAIRS = (
+        ("ubiquinol", "ubiquinone"),
+        ("plastoquinol", "plastoquinone"),
+        ("menaquinol", "menaquinone"),
+    )
+    QUINOL_QUINONE_CHEBI_PAIRS = (
+        (CHEBI_UBIQUINOL, CHEBI_UBIQUINONE),
+        (CHEBI_PLASTOQUINOL, CHEBI_PLASTOQUINONE),
+        (CHEBI_MENAQUINOL, CHEBI_MENAQUINONE),
+    )
+    QUINOL_ACCEPTOR_LABELS = ("cytochrome", "plastocyanin")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
         """Check if reaction is an oxidoreductase acting on diphenols.
 
         Strategy:
         1. Must be an oxidoreductase (parent class check)
-        2. Must have diphenol/quinol species as DONORS (reactants on left side)
-           EC 1.10 specifically requires diphenol as the electron donor
-        3. Quinol/quinone pairs: ubiquinol/ubiquinone, plastoquinol/plastoquinone
-        4. Catechol as reactant (not product -- product catechol indicates different EC class)
+        2. Delegate oxygen-acceptor diphenol chemistry to the EC 1.10.3 child.
+        3. Keep narrow non-oxygen branches for labeled acenaphthene diol/dione
+           and quinol/cytochrome or plastocyanin electron-transfer pairs.
         """
-        # First check if it's an oxidoreductase
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
             return ClassificationResult(
@@ -72,61 +78,98 @@ class OxidoreductaseActingOnDiphenols(Oxidoreductase):
                 explanation=f"Not an oxidoreductase: {parent_result.explanation}",
             )
 
-        # Quinol/quinone pairs -- presence of EITHER form indicates EC 1.10
-        # because direction-neutral RHEA can have either as reactant
-        QUINOL_QUINONE_SPECIES = {
-            CHEBI_UBIQUINOL, CHEBI_UBIQUINONE,
-            CHEBI_PLASTOQUINOL, CHEBI_PLASTOQUINONE,
-        }
-
-        all_participants = reaction.left_participants + reaction.right_participants
-
-        # Check for quinol/quinone species (these are definitive for EC 1.10)
-        quinol_species = [
-            p.chebi_id for p in all_participants
-            if p.chebi_id in QUINOL_QUINONE_SPECIES
-        ]
-
-        if quinol_species:
+        if reaction.is_transport_reaction():
             return ClassificationResult(
-                is_member=True,
-                explanation=f"Diphenol oxidoreductase: quinol/quinone species present ({', '.join(quinol_species)})"
+                is_member=False,
+                explanation="Transport reaction - not diphenol oxidoreductase",
             )
 
-        # Check for catechol as REACTANT (donor), not as product
-        # Catechol as product (e.g., salicylate → catechol) is a monooxygenase, not EC 1.10
-        has_catechol_reactant = any(
-            p.chebi_id == CHEBI_CATECHOL
-            for p in reaction.left_participants
+        oxygen_acceptor = (
+            OxidoreductaseActingOnDiphenolsAndRelatedSubstancesAsDonorsOxygenAsAcceptor()
+            .check_membership_impl(reaction)
         )
-        has_catechol_product = any(
-            p.chebi_id == CHEBI_CATECHOL
-            for p in reaction.right_participants
-        )
-
-        if has_catechol_reactant and not has_catechol_product:
+        if oxygen_acceptor.is_member:
             return ClassificationResult(
                 is_member=True,
-                explanation="Diphenol oxidoreductase: catechol as electron donor (reactant)"
+                explanation=f"Diphenol oxidoreductase: {oxygen_acceptor.explanation}",
             )
 
-        # Check label for specific quinol/quinone terms (not substring-prone ones)
-        label_lower = reaction.label.lower() if reaction.label else ""
-        # Use word-boundary-safe keywords: "ubiquinol" not "quinol" (avoids "quinoline")
-        diphenol_keywords = [
-            "ubiquinol", "ubiquinone", "plastoquinol", "plastoquinone",
-            "menaquinol", "menaquinone", "diphenol", "hydroquinone",
-            "benzenediol",
-        ]
-        matched_keywords = [kw for kw in diphenol_keywords if kw in label_lower]
-
-        if matched_keywords:
+        if self._has_acenaphthene_diol_dehydrogenation(reaction):
             return ClassificationResult(
                 is_member=True,
-                explanation=f"Diphenol oxidoreductase: label contains {', '.join(matched_keywords)}"
+                explanation="Diphenol oxidoreductase: acenaphthene diol oxidized to dione with NAD(P)+ acceptor",
+            )
+
+        if self._has_quinol_acceptor_branch(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Diphenol oxidoreductase: quinol donor paired with cytochrome/plastocyanin acceptor",
             )
 
         return ClassificationResult(
             is_member=False,
             explanation="No diphenol/quinol donor species detected"
         )
+
+    def _has_acenaphthene_diol_dehydrogenation(self, reaction: Reaction) -> bool:
+        return self._has_acenaphthene_diol_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+        ) or self._has_acenaphthene_diol_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+        )
+
+    def _has_acenaphthene_diol_direction(
+        self,
+        donor_side: list[Participant],
+        product_side: list[Participant],
+    ) -> bool:
+        if not any(participant.chebi_id in self.NICOTINAMIDE_OXIDIZED for participant in donor_side):
+            return False
+        if not any(participant.chebi_id in self.NICOTINAMIDE_REDUCED for participant in product_side):
+            return False
+
+        donor_text = self._participants_text(donor_side)
+        product_text = self._participants_text(product_side)
+        return (
+            "acenaphthene" in donor_text
+            and "diol" in donor_text
+            and ("acenaphthene" in product_text or "acenaphtho" in product_text)
+            and ("dione" in product_text or "quinone" in product_text)
+        )
+
+    def _has_quinol_acceptor_branch(self, reaction: Reaction) -> bool:
+        label_lower = reaction.label.lower() if reaction.label else ""
+        if not any(marker in label_lower for marker in self.QUINOL_ACCEPTOR_LABELS):
+            return False
+        return self._has_quinol_direction(
+            reaction.left_participants,
+            reaction.right_participants,
+        ) or self._has_quinol_direction(
+            reaction.right_participants,
+            reaction.left_participants,
+        )
+
+    def _has_quinol_direction(
+        self,
+        donor_side: list[Participant],
+        product_side: list[Participant],
+    ) -> bool:
+        donor_text = self._participants_text(donor_side)
+        product_text = self._participants_text(product_side)
+        for reduced, oxidized in self.QUINOL_QUINONE_CHEBI_PAIRS:
+            if self._has_chebi(donor_side, reduced) and self._has_chebi(product_side, oxidized):
+                return True
+        for reduced_label, oxidized_label in self.QUINOL_QUINONE_LABEL_PAIRS:
+            if reduced_label in donor_text and oxidized_label in product_text:
+                return True
+        return False
+
+    @staticmethod
+    def _has_chebi(participants: list[Participant], chebi_id: str) -> bool:
+        return any(participant.chebi_id == chebi_id for participant in participants)
+
+    @staticmethod
+    def _participants_text(participants: list[Participant]) -> str:
+        return " ".join(participant.name or "" for participant in participants).lower()

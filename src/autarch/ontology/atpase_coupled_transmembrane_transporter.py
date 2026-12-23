@@ -17,7 +17,12 @@ from autarch.ontology.primary_active_transmembrane_transporter import (
 from autarch.molecules import (
     CHEBI_ATP,
     CHEBI_ADP,
+    CHEBI_H2O,
+    CHEBI_PHOSPHATE,
 )
+
+
+PHOSPHATE_PRODUCT_IDS = {CHEBI_PHOSPHATE, "CHEBI:16838", "CHEBI:18367"}
 
 
 class ATPaseCoupledTransmembraneTransporter(PrimaryActiveTransmembraneTransporter):
@@ -65,6 +70,16 @@ class ATPaseCoupledTransmembraneTransporter(PrimaryActiveTransmembraneTransporte
             return ClassificationResult(
                 is_member=False,
                 explanation="Not ATP-coupled - uses other energy source"
+            )
+
+        has_water = any(p.chebi_id == CHEBI_H2O for p in reaction.left_participants)
+        has_phosphate = any(
+            p.chebi_id in PHOSPHATE_PRODUCT_IDS for p in reaction.right_participants
+        )
+        if not (has_water and has_phosphate):
+            return ClassificationResult(
+                is_member=False,
+                explanation="ATP/ADP transport without water and phosphate hydrolysis evidence",
             )
 
         # Get transported molecules for explanation

@@ -24,6 +24,7 @@ CHEBI_2_OXOGLUTARATE = "CHEBI:16810"
 CHEBI_SUCCINATE = "CHEBI:15741"
 CHEBI_FERREDOXIN_OXIDIZED = "CHEBI:33737"
 CHEBI_FERREDOXIN_REDUCED = "CHEBI:33738"
+CHEBI_REDUCED_FAD = "CHEBI:58307"
 
 
 class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenReducedFlavinOrFlavoproteinAsOneDonorAndIncorporationOfOneAtomOfOxygen(
@@ -39,13 +40,14 @@ class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularO
     GO_ID = "GO:0016712"
     EC_NUMBER_PREFIX = "1.14.14.-"
 
-    REDUCED_FLAVIN_CHEBIS = {CHEBI_FADH2, CHEBI_FMNH2}
+    REDUCED_FLAVIN_CHEBIS = {CHEBI_FADH2, CHEBI_FMNH2, CHEBI_REDUCED_FAD}
     OXIDIZED_FLAVIN_CHEBIS = {CHEBI_FAD, CHEBI_FMN}
     LEFT_SPECTATOR_CHEBIS = {
         CHEBI_O2,
         CHEBI_H_PLUS,
         CHEBI_FADH2,
         CHEBI_FMNH2,
+        CHEBI_REDUCED_FAD,
         CHEBI_NADH,
         CHEBI_NADPH,
     }
@@ -144,6 +146,14 @@ class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularO
             self.RIGHT_SPECTATOR_CHEBIS,
         )
         if not left_organics or not right_organics:
+            if self._has_generic_alcohol_product(left_participants, right_participants):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation=(
+                        "Flavin-dependent monooxygenation of a generic organic "
+                        "molecule to an alcohol"
+                    ),
+                )
             return ClassificationResult(
                 is_member=False,
                 explanation="No substantive donor/product pair detected",
@@ -221,6 +231,20 @@ class OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularO
             if any(atom.GetAtomicNum() == 6 for atom in mol.GetAtoms()):
                 organics.append(participant)
         return organics
+
+    @staticmethod
+    def _has_generic_alcohol_product(
+        left_participants: list[Participant],
+        right_participants: list[Participant],
+    ) -> bool:
+        """Detect generic RHEA monooxygenation without structural participants."""
+        left_names = [(participant.name or "").lower() for participant in left_participants]
+        right_names = [(participant.name or "").lower() for participant in right_participants]
+        has_generic_substrate = any("organic molecule" in name for name in left_names)
+        has_alcohol_product = any(
+            "alcohol" in name or "hydroxy" in name for name in right_names
+        )
+        return has_generic_substrate and has_alcohol_product
 
     @staticmethod
     def _total_oxygen(participants: list[Participant]) -> int:

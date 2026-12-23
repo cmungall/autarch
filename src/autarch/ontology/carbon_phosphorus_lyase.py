@@ -56,10 +56,9 @@ class CarbonPhosphorusLyase(Lyase):
                     is_member=True,
                     explanation="Carbon-phosphorus lyase: C-P bond cleavage"
                 )
-            # Phosphonate patterns are strong enough signals even without parent match
             return ClassificationResult(
-                is_member=True,
-                explanation="Carbon-phosphorus lyase: phosphonate substrate"
+                is_member=False,
+                explanation=f"Phosphonate context but not a lyase: {parent_result.explanation}"
             )
 
         if parent_result.is_member:

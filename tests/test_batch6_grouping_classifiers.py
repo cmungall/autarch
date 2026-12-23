@@ -35,6 +35,8 @@ CHEBI_PHOSPHATE = "CHEBI:16838"
 CHEBI_IRON_II = "CHEBI:29033"
 CHEBI_IRON_III = "CHEBI:29034"
 CHEBI_REDUCED_ETF = "CHEBI:58307"
+CHEBI_NITRIC_OXIDE = "CHEBI:16480"
+CHEBI_NITRATE = "CHEBI:17632"
 
 ATP_SMILES = (
     "NC1=NC=NC2=C1N=CN2[C@@H]1O[C@H](COP(=O)([O-])OP(=O)([O-])OP(=O)([O-])[O-])"
@@ -202,6 +204,29 @@ def test_ec_11412_positive_nad_linked_dioxygenation() -> None:
 
     assert result.is_member is True
     assert "two atoms of oxygen" in result.explanation.lower()
+
+
+def test_ec_11412_accepts_nitric_oxide_dioxygenase() -> None:
+    cls = (
+        OxidoreductaseActingOnPairedDonorsWithIncorporationOrReductionOfMolecularOxygenNADHOrNADPHAsOneDonorAndIncorporationOfTwoAtomsOfOxygenIntoOneDonor()
+    )
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_NITRIC_OXIDE, "smiles": "[N]=O", "name": "nitric oxide", "count": 2},
+            {"chebi_id": CHEBI_NADPH, "name": "NADPH"},
+            {"chebi_id": CHEBI_O2, "smiles": "O=O", "name": "dioxygen", "count": 2},
+        ],
+        right=[
+            {"chebi_id": CHEBI_NITRATE, "smiles": "O=[N+]([O-])[O-]", "name": "nitrate", "count": 2},
+            {"chebi_id": CHEBI_NADP_PLUS, "name": "NADP(+)"},
+            {"chebi_id": CHEBI_H_PLUS, "smiles": "[H+]", "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "nitric oxide dioxygenase" in result.explanation.lower()
 
 
 def test_ec_11412_rejects_ferredoxin_branch() -> None:

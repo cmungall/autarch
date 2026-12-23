@@ -20,6 +20,7 @@ Participant.is_sulfamate() for structural S-N bond recognition. Name-based
 patterns retained as fallback for molecules without SMILES data.
 """
 
+import re
 from abc import abstractmethod
 
 from autarch.datamodel import ClassificationResult, Reaction
@@ -148,7 +149,6 @@ class HydrolaseActingOnAcidSulfurNitrogenBonds(Hydrolase):
 
         # Check by name patterns as fallback (for molecules without SMILES)
         if not has_sn_compound:
-            import re
             for participant in reaction.left_participants:
                 if participant.name:
                     name_lower = participant.name.lower()
@@ -169,14 +169,12 @@ class HydrolaseActingOnAcidSulfurNitrogenBonds(Hydrolase):
         if has_sn_compound:
             # Check for products that suggest S-N hydrolysis (sulfate)
             has_sulfate_product = any(
-                participant.chebi_id == "CHEBI:16189" or 
-                (participant.name and "sulfate" in participant.name.lower())
+                self._is_free_sulfate_product(participant)
                 for participant in reaction.right_participants
             )
 
         # Check for O-S patterns (sulfate ester) - these are NOT S-N bonds
         # Must check BEFORE fallback inference to avoid false positives
-        import re
         has_os_pattern = False
         for participant in reaction.left_participants:
             if participant.name:
@@ -206,8 +204,7 @@ class HydrolaseActingOnAcidSulfurNitrogenBonds(Hydrolase):
             if has_sulfur and has_nitrogen:
                 # Check for sulfate product (common in S-N hydrolysis)
                 has_sulfate_product = any(
-                    participant.chebi_id == "CHEBI:16189" or 
-                    (participant.name and "sulfate" in participant.name.lower())
+                    self._is_free_sulfate_product(participant)
                     for participant in reaction.right_participants
                 )
                 
@@ -233,6 +230,15 @@ class HydrolaseActingOnAcidSulfurNitrogenBonds(Hydrolase):
 
         # At this point we have S-N compound - check products
         if has_sn_compound:
+            if any(
+                self._has_sn_participant_evidence(participant)
+                for participant in reaction.right_participants
+            ):
+                return ClassificationResult(
+                    is_member=False,
+                    explanation="S-N group is retained in a product; hydrolysis is not S-N bond cleavage",
+                )
+
             # Check for amine product (expected from S-N cleavage)
             has_amine_product = any(
                 participant.name and ("amine" in participant.name.lower() or "amino" in participant.name.lower())
@@ -268,6 +274,33 @@ class HydrolaseActingOnAcidSulfurNitrogenBonds(Hydrolase):
     def get_ec_number(self) -> str:
         """Return EC number prefix for S-N bond hydrolases."""
         return self.EC_NUMBER_PREFIX
+
+    @classmethod
+    def _has_sn_participant_evidence(cls, participant) -> bool:
+        """Return whether a participant itself still carries S-N context."""
+        if participant.chebi_id in cls.SN_BOND_COMPOUNDS:
+            return True
+        if participant.is_sulfamate():
+            return True
+        if not participant.name:
+            return False
+        name_lower = participant.name.lower()
+        return any(re.search(pattern, name_lower) for pattern in cls.SN_NAME_PATTERNS)
+
+    @staticmethod
+    def _is_free_sulfate_product(participant) -> bool:
+        """Return whether the product is free sulfate, not a sulfate ester."""
+        if participant.chebi_id == "CHEBI:16189":
+            return True
+        if not participant.name:
+            return False
+        return participant.name.lower().strip() in {
+            "sulfate",
+            "sulfate(2-)",
+            "sulfuric acid",
+            "hydrogen sulfate",
+            "hydrogensulfate",
+        }
 
     @staticmethod
     def _check_acid_conditions(reaction: Reaction) -> bool:

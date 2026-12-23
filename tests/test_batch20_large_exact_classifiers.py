@@ -24,6 +24,10 @@ CHEBI_AMP = "CHEBI:456215"
 CHEBI_DIPHOSPHATE = "CHEBI:33019"
 CHEBI_DUTP = "CHEBI:61555"
 CHEBI_DUMP = "CHEBI:246422"
+CHEBI_EIGHT_OXO_DGTP = "CHEBI:77896"
+CHEBI_EIGHT_OXO_DGMP = "CHEBI:63224"
+CHEBI_TWO_OXO_DATP = "CHEBI:77897"
+CHEBI_TWO_OXO_DAMP = "CHEBI:63212"
 CHEBI_COA = "CHEBI:57287"
 CHEBI_ACETYL_COA = "CHEBI:57288"
 CHEBI_NAT_A_SUBSTRATE = "CHEBI:64739"
@@ -55,6 +59,24 @@ CHEBI_REDUCED_HEMOREDUCTASE = "CHEBI:57618"
 CHEBI_OXIDIZED_HEMOREDUCTASE = "CHEBI:58210"
 CHEBI_CO2 = "CHEBI:16526"
 
+EIGHT_OXO_DGTP_SMILES = (
+    "N/C1=N/C2=C(NC(=O)N2[C@H]2C[C@H](O)[C@@H](COP(=O)([O-])OP(=O)([O-])"
+    "OP(=O)([O-])[O-])O2)C(=O)N1"
+)
+EIGHT_OXO_DGMP_SMILES = "N/C1=N/C2=C(NC(=O)N2[C@H]2C[C@H](O)[C@@H](COP(=O)([O-])[O-])O2)C(=O)N1"
+TWO_OXO_DATP_SMILES = (
+    "NC1=NC(=O)NC2=C1N=CN2[C@H]1C[C@H](O)[C@@H](COP(=O)([O-])OP(=O)([O-])"
+    "OP(=O)([O-])[O-])O1"
+)
+TWO_OXO_DAMP_SMILES = "NC1=NC(=O)NC2=C1N=CN2[C@H]1C[C@H](O)[C@@H](COP(=O)([O-])[O-])O1"
+ETHYL_TRIPHOSPHATE_SMILES = "CCOP(=O)([O-])OP(=O)([O-])OP(=O)([O-])[O-]"
+ETHYL_PHOSPHATE_SMILES = "CCOP(=O)([O-])[O-]"
+DIHYDRONEOPTERIN_TRIPHOSPHATE_SMILES = (
+    "NC1=NC2=C(N=C([C@H](O)[C@H](O)COP(=O)([O-])OP(=O)([O-])"
+    "OP(=O)([O-])[O-])CN2)C(=O)N1"
+)
+DIHYDRONEOPTERIN_PHOSPHATE_SMILES = "NC1=NC2=C(N=C([C@H](O)[C@H](O)COP(=O)([O-])[O-])CN2)C(=O)N1"
+
 
 class ParticipantInput(TypedDict, total=False):
     chebi_id: str
@@ -79,6 +101,74 @@ def test_ec_3619_positive_nucleotide_diphosphatase() -> None:
         right=[{"chebi_id": CHEBI_DUMP, "name": "dUMP"}, {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"}, {"chebi_id": CHEBI_H_PLUS, "name": "hydron"}],
     )
     assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_ec_3619_accepts_modified_deoxynucleotide_triphosphate() -> None:
+    cls = NucleotideDiphosphatase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_EIGHT_OXO_DGTP, "smiles": EIGHT_OXO_DGTP_SMILES, "name": "8-oxo-dGTP"},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_EIGHT_OXO_DGMP, "smiles": EIGHT_OXO_DGMP_SMILES, "name": "8-oxo-dGMP"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_ec_3619_accepts_deaminated_deoxynucleotide_triphosphate() -> None:
+    cls = NucleotideDiphosphatase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_TWO_OXO_DATP, "smiles": TWO_OXO_DATP_SMILES, "name": "2-oxo-dATP"},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_TWO_OXO_DAMP, "smiles": TWO_OXO_DAMP_SMILES, "name": "2-oxo-dAMP"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_ec_3619_rejects_non_nucleoside_triphosphate_hydrolysis() -> None:
+    cls = NucleotideDiphosphatase()
+    reaction = _reaction(
+        left=[
+            {"smiles": ETHYL_TRIPHOSPHATE_SMILES, "name": "ethyl triphosphate"},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": ETHYL_PHOSPHATE_SMILES, "name": "ethyl phosphate"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    assert cls.check_membership_impl(reaction).is_member is False
+
+
+def test_ec_3619_rejects_pterin_triphosphate_hydrolysis() -> None:
+    cls = NucleotideDiphosphatase()
+    reaction = _reaction(
+        left=[
+            {"smiles": DIHYDRONEOPTERIN_TRIPHOSPHATE_SMILES, "name": "7,8-dihydroneopterin triphosphate"},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"smiles": DIHYDRONEOPTERIN_PHOSPHATE_SMILES, "name": "7,8-dihydroneopterin phosphate"},
+            {"chebi_id": CHEBI_DIPHOSPHATE, "name": "diphosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    assert cls.check_membership_impl(reaction).is_member is False
 
 
 def test_ec_3619_rejects_wrong_product_branch() -> None:

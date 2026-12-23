@@ -97,7 +97,10 @@ def classify(
         ),
     ] = False,
     show_positive_only: Annotated[
-        bool, typer.Option("--positive-only", "-p", help="Only show positive classifications")
+        bool,
+        typer.Option(
+            "--positive-only", "-p", help="Only show positive classifications"
+        ),
     ] = False,
 ) -> None:
     """Classify chemical reactions by RHEA ID.
@@ -140,7 +143,9 @@ def classify(
                 rhea_ids = None
 
         if yaml_file and rhea_ids:
-            console.print("[red]Error: Provide either RHEA IDs or --yaml, not both[/red]")
+            console.print(
+                "[red]Error: Provide either RHEA IDs or --yaml, not both[/red]"
+            )
             raise typer.Exit(1)
 
         # Load from YAML if specified
@@ -154,7 +159,9 @@ def classify(
 
             if not rhea_cache.exists():
                 console.print(f"[red]Error: RHEA cache not found at {rhea_cache}[/red]")
-                console.print("[yellow]Run 'autarch cache-rhea' first to build the cache[/yellow]")
+                console.print(
+                    "[yellow]Run 'autarch cache-rhea' first to build the cache[/yellow]"
+                )
                 raise typer.Exit(1)
 
             # Load all cached reactions
@@ -171,7 +178,9 @@ def classify(
                 rhea_id = f"RHEA:{clean_id}"
 
                 if rhea_id not in rhea_reactions:
-                    console.print(f"[yellow]Warning: {rhea_id} not found in cache[/yellow]")
+                    console.print(
+                        f"[yellow]Warning: {rhea_id} not found in cache[/yellow]"
+                    )
                     continue
 
                 # Convert cached data to Reaction object
@@ -181,7 +190,9 @@ def classify(
                 reaction_dict = reaction_data.get("reaction", {})
 
                 if not reaction_dict:
-                    console.print(f"[yellow]Warning: {rhea_id} has no reaction data[/yellow]")
+                    console.print(
+                        f"[yellow]Warning: {rhea_id} has no reaction data[/yellow]"
+                    )
                     continue
 
                 # Build Reaction object
@@ -189,7 +200,8 @@ def classify(
                     Participant(**p) for p in reaction_dict.get("left_participants", [])
                 ]
                 right_participants = [
-                    Participant(**p) for p in reaction_dict.get("right_participants", [])
+                    Participant(**p)
+                    for p in reaction_dict.get("right_participants", [])
                 ]
 
                 reaction = Reaction(
@@ -466,7 +478,7 @@ def cache_rhea(
             reactions,
             include_go=True,
             go_cache_path=go_cache_path,
-            master_only=True  # Only store master (direction-neutral) IDs
+            master_only=True,  # Only store master (direction-neutral) IDs
         )
 
         # Convert list to dict for compatibility
@@ -580,7 +592,9 @@ def cache_smiles_lookup(
     cache_path.mkdir(exist_ok=True)
 
     console.print("[cyan]Building SMILES→ChEBI reverse lookup...[/cyan]")
-    console.print("[dim]This reads the ChEBI database and canonicalizes all SMILES[/dim]")
+    console.print(
+        "[dim]This reads the ChEBI database and canonicalizes all SMILES[/dim]"
+    )
 
     cache_smiles_to_chebi(cache_dir)
 
@@ -682,13 +696,17 @@ def summarize_modelseed(
         overview.add_row("Total compounds", str(summary["total_compounds"]))
         overview.add_row("Mapped compounds to CHEBI", str(summary["mapped_compounds"]))
         overview.add_row("Total reactions", str(summary["total_reactions"]))
-        overview.add_row("Reactions with RHEA aliases", str(summary["reactions_with_rhea"]))
+        overview.add_row(
+            "Reactions with RHEA aliases", str(summary["reactions_with_rhea"])
+        )
         overview.add_row("EC rows", str(summary["ec_coverage"]["rows"]))
         overview.add_row(
             "Distinct reactions with EC",
             str(summary["ec_coverage"]["distinct_reactions"]),
         )
-        overview.add_row("Cached transformed reactions", str(summary["cached_reactions"]))
+        overview.add_row(
+            "Cached transformed reactions", str(summary["cached_reactions"])
+        )
         overview.add_row(
             "Cached reactions with RHEA",
             str(summary["cached_reactions_with_rhea"]),
@@ -832,7 +850,9 @@ def benchmark_modelseed(
         overview.add_column("Metric", style="cyan")
         overview.add_column("Value", style="green", justify="right")
         overview.add_row("Input cached reactions", str(summary["input_reactions"]))
-        overview.add_row("Selected benchmark reactions", str(summary["selected_reactions"]))
+        overview.add_row(
+            "Selected benchmark reactions", str(summary["selected_reactions"])
+        )
         overview.add_row("Selected with EC", str(summary["selected_with_ec"]))
         overview.add_row("Selected without EC", str(summary["selected_without_ec"]))
         overview.add_row("Positive predictions", str(summary["positive_reactions"]))
@@ -1157,7 +1177,9 @@ def explain_embedding_rule(
         )
         console.print(overview)
         console.print(f"[bold]Reaction:[/bold] {explanation['reaction_label']}")
-        console.print(f"[bold]Rule explanation:[/bold] {explanation['rule_explanation']}")
+        console.print(
+            f"[bold]Rule explanation:[/bold] {explanation['rule_explanation']}"
+        )
 
         supporting = sorted(
             [
@@ -1513,12 +1535,12 @@ def members(
     ] = False,
 ) -> None:
     """Show asserted RHEA reactions for a reaction class.
-    
-    This command shows which RHEA reactions are expected to belong to a 
-    reaction class based on GO term and EC number associations in the 
+
+    This command shows which RHEA reactions are expected to belong to a
+    reaction class based on GO term and EC number associations in the
     cached data. This helps debug classifier performance by showing what
     the ground truth data expects.
-    
+
     Examples:
         autarch members Kinase
         autarch members Hydrolase --limit 10
@@ -1528,27 +1550,31 @@ def members(
     try:
         # Initialize classifier to get the reaction class
         classifier = ReactionClassifier()
-        
+
         if reaction_class not in classifier.reaction_classes:
-            console.print(f"[red]Error: Unknown reaction class '{reaction_class}'[/red]")
-            console.print(f"[dim]Available classes: {', '.join(classifier.reaction_classes.keys())}[/dim]")
+            console.print(
+                f"[red]Error: Unknown reaction class '{reaction_class}'[/red]"
+            )
+            console.print(
+                f"[dim]Available classes: {', '.join(classifier.reaction_classes.keys())}[/dim]"
+            )
             raise typer.Exit(1)
-        
+
         reaction_class_obj = classifier.reaction_classes[reaction_class]
-        
+
         # Get GO term and EC prefix from class
         go_term = getattr(reaction_class_obj, "GO_ID", None)
         ec_prefix = getattr(reaction_class_obj, "EC_NUMBER_PREFIX", None)
-        
+
         console.print(f"[cyan]Finding RHEA reactions for {reaction_class}[/cyan]")
         if go_term:
             console.print(f"[dim]GO term: {go_term}[/dim]")
         if ec_prefix:
             console.print(f"[dim]EC prefix: {ec_prefix}[/dim]")
-        
+
         # Load cached data
         cache_path = Path(cache_dir)
-        
+
         # Load GO terms
         go_terms = {}
         go_cache = cache_path / "go_terms.jsonl"
@@ -1557,7 +1583,7 @@ def members(
                 for line in f:
                     go_data = json.loads(line)
                     go_terms[go_data["go_id"]] = go_data
-        
+
         # Load RHEA reactions
         rhea_reactions = {}
         rhea_cache = cache_path / "rhea_reactions.jsonl"
@@ -1566,10 +1592,10 @@ def members(
                 for line in f:
                     reaction_data = json.loads(line)
                     rhea_reactions[reaction_data["rhea_id"]] = reaction_data
-        
+
         # Find positive RHEA IDs (same logic as evaluation)
         positive_rhea_ids = set()
-        
+
         # Check EC numbers if provided
         if ec_prefix:
             for rhea_id, rhea_data in rhea_reactions.items():
@@ -1578,18 +1604,18 @@ def members(
                     if ec.startswith(ec_prefix):
                         positive_rhea_ids.add(rhea_id)
                         break
-        
+
         # Check GO terms if provided
         if go_term and go_term in go_terms:
             # Include RHEA IDs from the term itself
             term_data = go_terms[go_term]
             positive_rhea_ids.update(term_data.get("rhea_ids", []))
-            
+
             # Find all RHEA reactions associated with descendants
             for term in go_terms.values():
                 if go_term in term.get("ancestors", []) and term["go_id"] != go_term:
                     positive_rhea_ids.update(term.get("rhea_ids", []))
-            
+
             # Also check RHEA reactions directly
             for rhea_id, rhea_data in rhea_reactions.items():
                 for rhea_go_term in rhea_data.get("go_terms", []):
@@ -1597,19 +1623,19 @@ def members(
                         term_ancestors = go_terms[rhea_go_term].get("ancestors", [])
                         if go_term in term_ancestors or rhea_go_term == go_term:
                             positive_rhea_ids.add(rhea_id)
-        
+
         # Sort RHEA IDs
         sorted_rhea_ids = sorted(positive_rhea_ids)
-        
+
         # Apply limit if specified
         if limit:
             sorted_rhea_ids = sorted_rhea_ids[:limit]
-        
+
         # Display results
         console.print(f"\n[green]Found {len(positive_rhea_ids)} RHEA reactions[/green]")
         if limit and len(positive_rhea_ids) > limit:
             console.print(f"[dim]Showing first {limit}[/dim]")
-        
+
         # Create table
         table = Table(title=f"RHEA Reactions for {reaction_class}")
         table.add_column("RHEA ID", style="cyan")
@@ -1618,62 +1644,111 @@ def members(
             table.add_column("EC", style="yellow")
         if show_go:
             table.add_column("GO Terms", style="magenta")
-        
+
         for rhea_id in sorted_rhea_ids:
             rhea_data = rhea_reactions.get(rhea_id, {})
-            
+
             # Get reaction label
             label = rhea_data.get("label", "No label")
             if len(label) > 60 and not verbose:
                 label = label[:57] + "..."
-            
+
             # Get EC numbers
             ec_numbers = rhea_data.get("ec_numbers", [])
             ec_str = ", ".join(ec_numbers) if ec_numbers else "-"
-            
+
             # Get GO terms
             go_term_list = rhea_data.get("go_terms", [])
             go_str = ", ".join(go_term_list[:3]) if go_term_list else "-"
             if len(go_term_list) > 3:
-                go_str += f" (+{len(go_term_list)-3})"
-            
+                go_str += f" (+{len(go_term_list) - 3})"
+
             # Build row
             row = [rhea_id, label]
             if show_ec:
                 row.append(ec_str)
             if show_go:
                 row.append(go_str)
-            
+
             table.add_row(*row)
-        
+
         console.print(table)
-        
+
         # Show detailed info in verbose mode
         if verbose:
             console.print("\n[cyan]Detailed reaction information:[/cyan]")
             for rhea_id in sorted_rhea_ids[:5]:  # Show first 5 in detail
                 rhea_data = rhea_reactions.get(rhea_id, {})
-                console.print(f"\n[bold]{rhea_id}[/bold]: {rhea_data.get('label', 'No label')}")
-                
+                console.print(
+                    f"\n[bold]{rhea_id}[/bold]: {rhea_data.get('label', 'No label')}"
+                )
+
                 # Show participants
                 reaction = rhea_data.get("reaction", {})
                 if reaction:
                     left = reaction.get("left_participants", [])
                     right = reaction.get("right_participants", [])
-                    
-                    left_str = " + ".join([p.get("name", p.get("chebi_id", "?")) for p in left])
-                    right_str = " + ".join([p.get("name", p.get("chebi_id", "?")) for p in right])
+
+                    left_str = " + ".join(
+                        [p.get("name", p.get("chebi_id", "?")) for p in left]
+                    )
+                    right_str = " + ".join(
+                        [p.get("name", p.get("chebi_id", "?")) for p in right]
+                    )
                     console.print(f"  [dim]{left_str} → {right_str}[/dim]")
-                
+
                 # Show EC and GO
                 if rhea_data.get("ec_numbers"):
                     console.print(f"  EC: {', '.join(rhea_data['ec_numbers'])}")
                 if rhea_data.get("go_terms"):
                     console.print(f"  GO: {', '.join(rhea_data['go_terms'][:5])}")
-        
+
     except Exception as e:
         console.print(f"[red]Error: {e}[/red]")
         raise typer.Exit(1)
+
+
+def _write_prediction_error_report(
+    *,
+    class_name: str,
+    class_dir: Path,
+    filename: str,
+    title: str,
+    rhea_ids: list[str],
+    explanations: dict[str, str] | None,
+    rhea_reactions: dict[str, Any],
+) -> Path | None:
+    """Write an FP/FN report, or remove an obsolete report when there are no rows."""
+    report_file = class_dir / filename
+    if not rhea_ids:
+        report_file.unlink(missing_ok=True)
+        return None
+
+    with open(report_file, "w") as f:
+        f.write(f"{title} for {class_name}\n")
+        f.write(f"{'=' * 50}\n")
+        f.write(f"Total: {len(rhea_ids)}\n\n")
+        for rhea_id in rhea_ids:
+            label = rhea_reactions.get(rhea_id, {}).get("label", "No label")
+            explanation = (
+                explanations.get(rhea_id, "No explanation")
+                if explanations
+                else "No explanation"
+            )
+            f.write(f"{rhea_id}: {label}\n")
+            f.write(f"  → {explanation}\n\n")
+
+    return report_file
+
+
+def _remove_stale_prediction_error_reports(output_dir: Path) -> int:
+    """Remove per-class FP/FN reports before writing the current report set."""
+    removed = 0
+    for pattern in ("*/false_positives.txt", "*/false_negatives.txt"):
+        for report_file in output_dir.glob(pattern):
+            report_file.unlink()
+            removed += 1
+    return removed
 
 
 @app.command()
@@ -1852,7 +1927,9 @@ def eval_all(
                         reaction_data = json.loads(line)
                         rhea_reactions[reaction_data["rhea_id"]] = reaction_data
             go_linked_count = sum(
-                1 for reaction_data in rhea_reactions.values() if reaction_data.get("go_terms")
+                1
+                for reaction_data in rhea_reactions.values()
+                if reaction_data.get("go_terms")
             )
             annotated_count = sum(
                 1
@@ -1960,50 +2037,40 @@ def eval_all(
                 console.print(f"  • Saved detailed predictions to {detailed_csv}")
 
             # 3. Save FP/FN reports for each class
+            removed_stale_reports = _remove_stale_prediction_error_reports(output_dir)
+            if removed_stale_reports:
+                console.print(
+                    f"  • Removed {removed_stale_reports} stale FP/FN reports"
+                )
+
             for class_name, metrics in class_results.items():
                 class_dir = output_dir / class_name.lower()
                 class_dir.mkdir(exist_ok=True)
 
-                # Save false positives
-                if metrics.fp_reactions:
-                    fp_file = class_dir / "false_positives.txt"
-                    with open(fp_file, "w") as f:
-                        f.write(f"False Positives for {class_name}\n")
-                        f.write(f"{'=' * 50}\n")
-                        f.write(f"Total: {len(metrics.fp_reactions)}\n\n")
-                        for rhea_id in metrics.fp_reactions:
-                            label = rhea_reactions.get(rhea_id, {}).get(
-                                "label", "No label"
-                            )
-                            explanation = (
-                                metrics.fp_explanations.get(rhea_id, "No explanation")
-                                if metrics.fp_explanations
-                                else "No explanation"
-                            )
-                            f.write(f"{rhea_id}: {label}\n")
-                            f.write(f"  → {explanation}\n\n")
+                fp_file = _write_prediction_error_report(
+                    class_name=class_name,
+                    class_dir=class_dir,
+                    filename="false_positives.txt",
+                    title="False Positives",
+                    rhea_ids=metrics.fp_reactions or [],
+                    explanations=metrics.fp_explanations,
+                    rhea_reactions=rhea_reactions,
+                )
+                if fp_file:
                     console.print(
                         f"  • Saved {class_name} false positives to {fp_file}"
                     )
 
-                # Save false negatives
-                if metrics.fn_reactions:
-                    fn_file = class_dir / "false_negatives.txt"
-                    with open(fn_file, "w") as f:
-                        f.write(f"False Negatives for {class_name}\n")
-                        f.write(f"{'=' * 50}\n")
-                        f.write(f"Total: {len(metrics.fn_reactions)}\n\n")
-                        for rhea_id in metrics.fn_reactions:
-                            label = rhea_reactions.get(rhea_id, {}).get(
-                                "label", "No label"
-                            )
-                            explanation = (
-                                metrics.fn_explanations.get(rhea_id, "No explanation")
-                                if metrics.fn_explanations
-                                else "No explanation"
-                            )
-                            f.write(f"{rhea_id}: {label}\n")
-                            f.write(f"  → {explanation}\n\n")
+                fn_file = _write_prediction_error_report(
+                    class_name=class_name,
+                    class_dir=class_dir,
+                    filename="false_negatives.txt",
+                    title="False Negatives",
+                    rhea_ids=metrics.fn_reactions or [],
+                    explanations=metrics.fn_explanations,
+                    rhea_reactions=rhea_reactions,
+                )
+                if fn_file:
                     console.print(
                         f"  • Saved {class_name} false negatives to {fn_file}"
                     )
@@ -2017,10 +2084,10 @@ def eval_all(
 
                 f.write(f"Benchmark Mode: {benchmark_mode_label}\n")
                 f.write(f"Classes Evaluated: {len(all_metrics)}\n")
-                benchmark_candidate_count = go_linked_count if go_only else annotated_count
-                f.write(
-                    f"Benchmark Candidate Reactions: {benchmark_candidate_count}\n"
+                benchmark_candidate_count = (
+                    go_linked_count if go_only else annotated_count
                 )
+                f.write(f"Benchmark Candidate Reactions: {benchmark_candidate_count}\n")
                 f.write(
                     f"Class-specific Evaluated Reactions: {class_total_min}-{class_total_max}\n\n"
                 )
@@ -2080,7 +2147,9 @@ def eval_all(
                 cache_dir,
             )
             console.print(f"  • Saved benchmark divergence report to {divergence_csv}")
-            console.print(f"  • Saved benchmark divergence summary to {divergence_summary}")
+            console.print(
+                f"  • Saved benchmark divergence summary to {divergence_summary}"
+            )
 
             console.print(f"\n[green]All reports saved to {output_dir}/[/green]")
 
@@ -2149,7 +2218,7 @@ def eval_all(
         summary_table.add_row("Totals", "Total FN", str(micro_fn))
 
         console.print(summary_table)
-        
+
         # Generate visualizations if requested
         if visualize:
             if not output_dir:
@@ -2157,59 +2226,63 @@ def eval_all(
                     "[red]Error: --output-dir is required when using --visualize[/red]"
                 )
                 raise typer.Exit(1)
-            
+
             console.print("\n[cyan]Generating visualizations...[/cyan]")
-            
+
             # Import visualization module
             from autarch import visualization
             import matplotlib
-            
+
             # Set backend for non-interactive mode
             if not show_plots:
-                matplotlib.use('Agg')
-            
+                matplotlib.use("Agg")
+
             # Set up visualization directory
             viz_output_dir = output_dir / "visualizations"
             viz_output_dir.mkdir(exist_ok=True, parents=True)
-            
+
             # Setup style
             visualization.setup_style()
-            
+
             # Load the data we just saved
             eval_df = pd.read_csv(output_dir / "evaluation_results.csv")
             if (output_dir / "detailed_predictions.csv").exists():
                 pd.read_csv(output_dir / "detailed_predictions.csv")
-            
+
             console.print("[dim]Creating visualizations:[/dim]")
-            
+
             # Generate all visualizations
             console.print("  • Performance bar charts...")
             visualization.create_performance_barchart(eval_df, viz_output_dir)
-            
+
             console.print("  • Interactive heatmap...")
             visualization.create_interactive_heatmap(eval_df, viz_output_dir)
-            
+
             console.print("  • Confusion matrix grid...")
             visualization.create_confusion_matrix_grid(eval_df, viz_output_dir)
-            
+
             console.print("  • Radar charts...")
             visualization.create_radar_chart(eval_df, viz_output_dir)
-            
+
             console.print("  • EC class analysis...")
             visualization.create_ec_class_analysis(eval_df, viz_output_dir)
-            
+
             console.print("  • Performance distributions...")
             visualization.create_performance_distribution(eval_df, viz_output_dir)
-            
+
             console.print("  • 3D performance scatter...")
             visualization.create_interactive_3d_scatter(eval_df, viz_output_dir)
-            
+
             console.print("  • Sunburst hierarchy chart...")
             visualization.create_sunburst_chart(eval_df, viz_output_dir)
 
             # Complexity analysis
             console.print("  • Complexity analysis...")
-            from autarch.complexity import analyze_all_classifiers, save_complexity_report
+            from autarch.complexity import (
+                analyze_all_classifiers,
+                save_complexity_report,
+            )
+
             complexity_report = analyze_all_classifiers()
             viz_output_dir_str = str(viz_output_dir)
             visualization.create_complexity_chart(complexity_report, viz_output_dir_str)
@@ -2238,14 +2311,19 @@ def eval_all(
                 )
 
             console.print("  • Comprehensive report...")
-            visualization.generate_summary_report(eval_df, viz_output_dir, complexity_report)
+            visualization.generate_summary_report(
+                eval_df, viz_output_dir, complexity_report
+            )
 
             console.print(f"\n[green] Visualizations saved to {viz_output_dir}[/green]")
-            
+
             # Open interactive plots if requested
             if show_plots:
                 import webbrowser
-                console.print("[cyan]Opening interactive visualizations in browser...[/cyan]")
+
+                console.print(
+                    "[cyan]Opening interactive visualizations in browser...[/cyan]"
+                )
                 webbrowser.open(str(viz_output_dir / "interactive_heatmap.html"))
 
     except Exception as e:
@@ -2281,7 +2359,7 @@ def visualize(
     ] = False,
 ) -> None:
     """Generate comprehensive visualizations from evaluation results.
-    
+
     Creates beautiful charts including:
     - Performance bar charts and heatmaps
     - Confusion matrices grid
@@ -2289,7 +2367,7 @@ def visualize(
     - Radar charts for top performers
     - EC class analysis
     - Interactive HTML visualizations
-    
+
     Examples:
         autarch visualize
         autarch visualize --results-dir custom-results/
@@ -2298,89 +2376,101 @@ def visualize(
     """
     try:
         import matplotlib
-        
+
         # Set backend for non-interactive mode
         if not show_plots:
-            matplotlib.use('Agg')
-        
-        console.print("[cyan]Generating visualizations from evaluation results...[/cyan]")
-        
+            matplotlib.use("Agg")
+
+        console.print(
+            "[cyan]Generating visualizations from evaluation results...[/cyan]"
+        )
+
         # Check if results directory exists
         if not results_dir.exists():
-            console.print(f"[red]Error: Results directory '{results_dir}' does not exist[/red]")
-            console.print("[yellow]Please run 'autarch eval-all --output-dir results' first[/yellow]")
+            console.print(
+                f"[red]Error: Results directory '{results_dir}' does not exist[/red]"
+            )
+            console.print(
+                "[yellow]Please run 'autarch eval-all --output-dir results' first[/yellow]"
+            )
             raise typer.Exit(1)
-        
+
         # Check for required files
         eval_results_file = results_dir / "evaluation_results.csv"
         if not eval_results_file.exists():
-            console.print(f"[red]Error: Required file '{eval_results_file}' not found[/red]")
-            console.print("[yellow]Please run 'autarch eval-all --output-dir results' first[/yellow]")
+            console.print(
+                f"[red]Error: Required file '{eval_results_file}' not found[/red]"
+            )
+            console.print(
+                "[yellow]Please run 'autarch eval-all --output-dir results' first[/yellow]"
+            )
             raise typer.Exit(1)
-        
+
         # Set up output directory
         if output_dir is None:
             output_dir = results_dir / "visualizations"
-        
+
         # Create temporary module to override paths
         import sys
         import types
         from typing import Any
-        
+
         # Create a temporary module with our settings
-        temp_module: Any = types.ModuleType('viz_config')
+        temp_module: Any = types.ModuleType("viz_config")
         temp_module.RESULTS_DIR = str(results_dir)
         temp_module.OUTPUT_DIR = str(output_dir)
         temp_module.SHOW_PLOTS = show_plots
-        sys.modules['viz_config'] = temp_module
-        
+        sys.modules["viz_config"] = temp_module
+
         # Modify the visualization module to use our settings
         from autarch import visualization
-        
+
         # Override the main function to use our paths
-        
+
         def custom_main():
             visualization.setup_style()
-            
+
             # Create output directory
             from pathlib import Path
+
             output_path = Path(str(output_dir))
             output_path.mkdir(exist_ok=True, parents=True)
-            
+
             # Load data with custom path
             console.print(f"Loading evaluation results from {results_dir}...")
             eval_df, detailed_df = visualization.load_data(str(results_dir))
-            
+
             console.print(f"Loaded {len(eval_df)} classifier results")
             console.print("\nGenerating visualizations...\n")
-            
+
             # Generate all visualizations
             console.print("1. Creating performance bar charts...")
             visualization.create_performance_barchart(eval_df, output_path)
-            
+
             console.print("2. Creating interactive heatmap...")
             visualization.create_interactive_heatmap(eval_df, output_path)
-            
+
             console.print("3. Creating confusion matrix grid...")
             visualization.create_confusion_matrix_grid(eval_df, output_path)
-            
+
             console.print("4. Creating radar charts for top performers...")
             visualization.create_radar_chart(eval_df, output_path)
-            
+
             console.print("5. Analyzing by EC class...")
             visualization.create_ec_class_analysis(eval_df, output_path)
-            
+
             console.print("6. Creating performance distribution plots...")
             visualization.create_performance_distribution(eval_df, output_path)
-            
+
             console.print("7. Creating 3D performance scatter plot...")
             visualization.create_interactive_3d_scatter(eval_df, output_path)
-            
+
             console.print("8. Creating sunburst hierarchy chart...")
             visualization.create_sunburst_chart(eval_df, output_path)
-            
+
             console.print("9. Creating complexity analysis...")
             from autarch.complexity import analyze_all_classifiers
+
             complexity_report = analyze_all_classifiers()
             visualization.create_complexity_chart(complexity_report, str(output_path))
             visualization.create_complexity_vs_performance(
@@ -2404,7 +2494,9 @@ def visualize(
                     results_dir=results_dir,
                 )
             except FileNotFoundError:
-                console.print("   Skipped: RHEA cache not available for reaction browser")
+                console.print(
+                    "   Skipped: RHEA cache not available for reaction browser"
+                )
 
             console.print("11. Generating comprehensive report...")
             visualization.generate_summary_report(
@@ -2412,7 +2504,7 @@ def visualize(
                 output_path,
                 complexity_report,
             )
-            
+
             console.print(f"\n✨ All visualizations saved to {output_path}")
             console.print("\nInteractive visualizations:")
             console.print(f"  - {output_path}/interactive_heatmap.html")
@@ -2421,27 +2513,30 @@ def visualize(
             console.print(f"  - {output_path}/sunburst_performance.html")
             console.print(f"  - {output_path}/complexity_vs_performance.html")
             console.print(f"  - {output_path}/rhea_browser.html")
-            
+
             console.print("\nStatic visualizations:")
             console.print(f"  - {output_path}/performance_metrics.png")
             console.print(f"  - {output_path}/confusion_matrices.png")
             console.print(f"  - {output_path}/ec_class_analysis.png")
             console.print(f"  - {output_path}/performance_distributions.png")
             console.print(f"  - {output_path}/complexity_vs_f1.png")
-            
+
             console.print(f"\nReport: {output_path}/comprehensive_report.txt")
-            
+
             # Open interactive plots if requested
             if show_plots:
                 import webbrowser
-                console.print("\n[cyan]Opening interactive visualizations in browser...[/cyan]")
+
+                console.print(
+                    "\n[cyan]Opening interactive visualizations in browser...[/cyan]"
+                )
                 webbrowser.open(str(output_path / "interactive_heatmap.html"))
-        
+
         # Run the custom main
         custom_main()
-        
+
         console.print("\n[green]✓ Visualization generation complete![/green]")
-        
+
     except Exception as e:
         console.print(f"[red]Error generating visualizations: {e}[/red]")
         raise typer.Exit(1)
@@ -2453,10 +2548,10 @@ def validate_go_names():
     try:
         validator = GoTermValidator()
         success = validator.validate_against_baseline()
-        
+
         if not success:
             raise typer.Exit(1)
-            
+
     except Exception as e:
         console.print(f"[red]Error during validation: {e}[/red]")
         raise typer.Exit(1)
@@ -2548,13 +2643,21 @@ def export(
 
         # Check for required files
         if not results_path.exists():
-            console.print(f"[red]Error: Results directory '{results_path}' not found[/red]")
-            console.print("[yellow]Run 'autarch eval-all --output-dir results' first[/yellow]")
+            console.print(
+                f"[red]Error: Results directory '{results_path}' not found[/red]"
+            )
+            console.print(
+                "[yellow]Run 'autarch eval-all --output-dir results' first[/yellow]"
+            )
             raise typer.Exit(1)
 
         if not (results_path / "evaluation_results.csv").exists():
-            console.print(f"[red]Error: evaluation_results.csv not found in {results_path}[/red]")
-            console.print("[yellow]Run 'autarch eval-all --output-dir results' first[/yellow]")
+            console.print(
+                f"[red]Error: evaluation_results.csv not found in {results_path}[/red]"
+            )
+            console.print(
+                "[yellow]Run 'autarch eval-all --output-dir results' first[/yellow]"
+            )
             raise typer.Exit(1)
 
         console.print(f"[cyan]Exporting HTML report from {results_path}...[/cyan]")
@@ -2572,6 +2675,7 @@ def export(
         # Open in browser if requested
         if open_browser:
             import webbrowser
+
             console.print("[cyan]Opening in browser...[/cyan]")
             webbrowser.open(str(output_path / "index.html"))
 
@@ -2674,7 +2778,9 @@ def research_class(
         )
         write_validation_report(record, validation_results, paths.validation_path)
 
-        console.print(f"[green]✓ Research artifacts written to {paths.class_dir}[/green]")
+        console.print(
+            f"[green]✓ Research artifacts written to {paths.class_dir}[/green]"
+        )
         console.print(f"[dim]Query: {paths.query_path}[/dim]")
         console.print(f"[dim]Report: {paths.report_path}[/dim]")
         console.print(f"[dim]Evidence: {paths.record_path}[/dim]")
@@ -2695,7 +2801,9 @@ def research_class(
 
         if apply_docstring:
             updated_path = apply_research_record(record)
-            console.print(f"[green]✓ Updated classifier docstring in {updated_path}[/green]")
+            console.print(
+                f"[green]✓ Updated classifier docstring in {updated_path}[/green]"
+            )
 
     except ValueError as e:
         console.print(f"[red]Error: {e}[/red]")
@@ -2712,7 +2820,9 @@ def research_class(
 def validate_class_research(
     reaction_class: Annotated[
         str,
-        typer.Argument(help="Reaction class name whose saved evidence should be validated"),
+        typer.Argument(
+            help="Reaction class name whose saved evidence should be validated"
+        ),
     ],
     output_dir: Annotated[
         Path,
@@ -2743,7 +2853,9 @@ def validate_class_research(
         metadata = collect_reaction_class_metadata(reaction_class, cache_dir=cache_dir)
         paths = artifact_paths(metadata, output_dir)
         if not paths.record_path.exists():
-            console.print(f"[red]Error: No saved evidence file at {paths.record_path}[/red]")
+            console.print(
+                f"[red]Error: No saved evidence file at {paths.record_path}[/red]"
+            )
             raise typer.Exit(1)
 
         record = load_research_record(paths.record_path)
@@ -2779,7 +2891,9 @@ def validate_class_research(
 def apply_class_research(
     reaction_class: Annotated[
         str,
-        typer.Argument(help="Reaction class name whose saved evidence should update the docstring"),
+        typer.Argument(
+            help="Reaction class name whose saved evidence should update the docstring"
+        ),
     ],
     output_dir: Annotated[
         Path,
@@ -2810,7 +2924,9 @@ def apply_class_research(
         metadata = collect_reaction_class_metadata(reaction_class, cache_dir=cache_dir)
         paths = artifact_paths(metadata, output_dir)
         if not paths.record_path.exists():
-            console.print(f"[red]Error: No saved evidence file at {paths.record_path}[/red]")
+            console.print(
+                f"[red]Error: No saved evidence file at {paths.record_path}[/red]"
+            )
             raise typer.Exit(1)
 
         record = load_research_record(paths.record_path)
@@ -2829,7 +2945,9 @@ def apply_class_research(
             raise typer.Exit(1)
 
         updated_path = apply_research_record(record)
-        console.print(f"[green]✓ Updated classifier docstring in {updated_path}[/green]")
+        console.print(
+            f"[green]✓ Updated classifier docstring in {updated_path}[/green]"
+        )
 
     except ValueError as e:
         console.print(f"[red]Error: {e}[/red]")

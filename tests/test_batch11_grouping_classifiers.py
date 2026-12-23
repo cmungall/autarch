@@ -15,6 +15,7 @@ from autarch.molecules import (
     CHEBI_H_PLUS,
     CHEBI_NADH,
     CHEBI_NAD_PLUS,
+    CHEBI_PHOSPHATE,
     CHEBI_SAH,
     CHEBI_SAM,
 )
@@ -26,6 +27,9 @@ from autarch.ontology.hydroxymethyl_formyl_and_related_transferase import (
 )
 from autarch.ontology.ligase_forming_carbon_sulfur_bonds import (
     LigaseFormingCarbonSulfurBonds,
+)
+from autarch.ontology.ligase_forming_nitrogen_metal_bonds import (
+    LigaseFormingNitrogenMetalBonds,
 )
 from autarch.ontology.oxidoreductase_acting_on_the_aldehyde_or_oxo_group_of_donors_iron_sulfur_protein_as_acceptor import (
     OxidoreductaseActingOnTheAldehydeOrOxoGroupOfDonorsIronSulfurProteinAsAcceptor,
@@ -53,6 +57,7 @@ CHEBI_METHYLENE_THF = "CHEBI:15636"
 CHEBI_THF = "CHEBI:57453"
 CHEBI_GLYCINE = "CHEBI:57305"
 CHEBI_L_SERINE = "CHEBI:33384"
+CHEBI_CO2 = "CHEBI:16526"
 CHEBI_CATECHOL = "CHEBI:17847"
 CHEBI_GUAIACOL = "CHEBI:18199"
 
@@ -330,6 +335,49 @@ def test_go_0016742_positive_folate_one_carbon_transfer() -> None:
     assert "folate" in result.explanation.lower() or "one-carbon" in result.explanation.lower()
 
 
+def test_go_0016742_accepts_glycine_cleavage_folate_transfer() -> None:
+    cls = HydroxymethylFormylAndRelatedTransferase()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": CHEBI_THF,
+                "name": "(6S)-5,6,7,8-tetrahydrofolate",
+            },
+            {
+                "chebi_id": CHEBI_GLYCINE,
+                "name": "glycine",
+            },
+            {
+                "chebi_id": CHEBI_NAD_PLUS,
+                "name": "NAD(+)",
+            },
+        ],
+        right=[
+            {
+                "chebi_id": CHEBI_METHYLENE_THF,
+                "name": "(6R)-5,10-methylene-5,6,7,8-tetrahydrofolate",
+            },
+            {
+                "chebi_id": CHEBI_AMMONIUM,
+                "name": "NH4(+)",
+            },
+            {
+                "chebi_id": CHEBI_CO2,
+                "name": "CO2",
+            },
+            {
+                "chebi_id": CHEBI_NADH,
+                "name": "NADH",
+            },
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "folate" in result.explanation.lower()
+
+
 def test_go_0016742_rejects_sam_methyltransferase() -> None:
     cls = HydroxymethylFormylAndRelatedTransferase()
     reaction = _reaction(
@@ -406,6 +454,63 @@ def test_go_0016877_positive_acyl_thioester_ligase() -> None:
 
     assert result.is_member is True
     assert "carbon-sulfur" in result.explanation.lower() or "thioester" in result.explanation.lower()
+
+
+def test_go_0051002_positive_cobalt_chelatase_nitrogen_metal_ligase() -> None:
+    cls = LigaseFormingNitrogenMetalBonds()
+    reaction = _reaction(
+        left=[
+            {
+                "chebi_id": "CHEBI:77874",
+                "smiles": "C/C1=C2/[NH+]=C(/C=C3\\[NH+]=C(/C(C)=C4\\N[C@@](C)([C@@H]5[NH+]=C1[C@](C)(CCC(=O)[O-])[C@H]5CC(=O)[O-])[C@@](C)(CC(N)=O)[C@@H]4CCC(=O)[O-])[C@@](C)(CC(N)=O)[C@@H]3CCC(=O)[O-])C(C)(C)[C@@H]2CCC(=O)[O-]",
+                "name": "hydrogenobyrinate a,c-diamide",
+            },
+            {"chebi_id": "CHEBI:48828", "smiles": "[Co+2]", "name": "cobalt(2+)"},
+            {"chebi_id": CHEBI_ATP, "name": "ATP"},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {
+                "chebi_id": "CHEBI:58537",
+                "smiles": "C/C1=C2/N3[C@H]([C@H](CC(=O)[O-])[C@@]2(C)CCC(=O)[O-])[C@]2(C)/[N+]4=C(C(/C)=C5\\[N+]6=C(/C=C7\\[N+](=C1[C@@H](CCC(=O)[O-])C7(C)C)[Co-2]364)[C@@H](CCC(=O)[O-])[C@]5(C)CC(N)=O)\\[C@@H](CCC(=O)[O-])[C@]2(C)CC(N)=O",
+                "name": "cob(II)yrinate a,c diamide",
+            },
+            {"chebi_id": CHEBI_ADP, "name": "ADP"},
+            {"chebi_id": CHEBI_PHOSPHATE, "name": "phosphate"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is True
+    assert "metal" in result.explanation.lower()
+
+
+def test_go_0051002_rejects_corrinoid_modification_without_free_metal_ion() -> None:
+    cls = LigaseFormingNitrogenMetalBonds()
+    corrinoid: ParticipantInput = {
+        "chebi_id": "CHEBI:58537",
+        "smiles": "C/C1=C2/N3[C@H]([C@H](CC(=O)[O-])[C@@]2(C)CCC(=O)[O-])[C@]2(C)/[N+]4=C(C(/C)=C5\\[N+]6=C(/C=C7\\[N+](=C1[C@@H](CCC(=O)[O-])C7(C)C)[Co-2]364)[C@@H](CCC(=O)[O-])[C@]5(C)CC(N)=O)\\[C@@H](CCC(=O)[O-])[C@]2(C)CC(N)=O",
+        "name": "cob(II)yrinate a,c diamide",
+    }
+    reaction = _reaction(
+        left=[
+            corrinoid,
+            {"chebi_id": CHEBI_AMMONIUM, "name": "ammonium"},
+            {"chebi_id": CHEBI_ATP, "name": "ATP"},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            corrinoid,
+            {"chebi_id": CHEBI_ADP, "name": "ADP"},
+            {"chebi_id": CHEBI_PHOSPHATE, "name": "phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+
+    assert result.is_member is False
 
 
 def test_go_0016877_rejects_amide_ligase() -> None:

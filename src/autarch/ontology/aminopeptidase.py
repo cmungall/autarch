@@ -17,11 +17,17 @@ from rdkit import Chem
 from autarch.ontology.reaction import ReactionClass
 from autarch.datamodel import Reaction, ClassificationResult
 
-from autarch.molecules import CHEBI_H2O
+from autarch.molecules import CHEBI_H2O, CHEBI_H_PLUS
 
 
 # SMARTS pattern for peptide bond: C(=O)N-C
 PEPTIDE_BOND_SMARTS = Chem.MolFromSmarts("[CX3](=[OX1])[NX3][CX4]")
+
+# Standard alpha-peptide bond from an amino-acid residue, excluding
+# gamma-glutamyl and unrelated amide hydrolysis.
+ALPHA_PEPTIDE_BOND_SMARTS = Chem.MolFromSmarts(
+    "[NX3,NX4+][CX4][CX3](=[OX1])[NX3][CX4]"
+)
 
 # L-amino acid backbone pattern
 AMINO_ACID_SMARTS = Chem.MolFromSmarts("[NX3,NX4+][CX4H]([*])[CX3](=[OX1])[O,N]")
@@ -63,39 +69,47 @@ class Aminopeptidase(ReactionClass):
                 is_member=False, explanation="No water reactant found"
             )
 
+        substantive_substrates = [
+            participant
+            for participant in reaction.left_participants
+            if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+            and participant.smiles != "O"
+        ]
+        if len(substantive_substrates) != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="Aminopeptidases act on one peptide substrate plus water",
+            )
+
+        if "c-terminal" in label_lower:
+            return ClassificationResult(
+                is_member=False,
+                explanation="C-terminal peptide modification is not aminopeptidase cleavage",
+            )
+
         # Count peptide bonds in reactants
-        # Note: A single "peptide bond" SMARTS match isn't enough because it also
-        # matches cyclic amides (e.g., 5-oxoproline). We require at least 2 matches
-        # to indicate a true peptide chain, OR explicit naming.
+        # Use standard alpha-peptide bonds so gamma-glutamyl conjugates and
+        # unrelated amides do not look like N-terminal peptide substrates.
         reactant_peptide_bonds = 0
         has_peptide_substrate = False
 
         for p in reaction.left_participants:
             mol = p.get_mol()
-            if mol is not None and PEPTIDE_BOND_SMARTS is not None:
-                matches = mol.GetSubstructMatches(PEPTIDE_BOND_SMARTS)
+            if mol is not None and ALPHA_PEPTIDE_BOND_SMARTS is not None:
+                matches = mol.GetSubstructMatches(ALPHA_PEPTIDE_BOND_SMARTS)
                 if matches:
                     reactant_peptide_bonds += len(matches)
-                    # Require at least 2 peptide bonds for structural detection
-                    # (dipeptide = 1 bond, but we can't distinguish from cyclic amides)
                     if len(matches) >= 2:
                         has_peptide_substrate = True
 
         if not has_peptide_substrate:
-            # Check for peptide-related patterns in label (more reliable for dipeptides)
-            # Use specific patterns: "peptide", "polypeptide", "protein", or
-            # amino acid dipeptide naming like "L-alanyl-L-glycine" (amino-yl-amino)
-            # Explicit peptide/protein keywords
-            if any(kw in substrate_str for kw in ["peptide", "polypeptide", "protein"]):
+            # Accept name-only polymer cases only when they state the
+            # N-terminal residue context.
+            if "n-terminal" in substrate_str and any(
+                kw in substrate_str for kw in ["peptide", "polypeptide", "protein"]
+            ):
                 has_peptide_substrate = True
                 reactant_peptide_bonds = max(reactant_peptide_bonds, 1)
-            # Dipeptide pattern: check for amino-yl-amino naming
-            # e.g., "L-leucyl-L-proline" but NOT "N-acetyl-D-glucosaminyl"
-            elif "-yl-" in substrate_str and "l-" in substrate_str:
-                # Exclude glycosyl/acetyl compounds
-                if not any(exc in substrate_str for exc in ["glucosaminyl", "acetyl", "glycosyl", "mannosyl", "galactosyl"]):
-                    has_peptide_substrate = True
-                    reactant_peptide_bonds = max(reactant_peptide_bonds, 1)
 
         if not has_peptide_substrate:
             return ClassificationResult(
@@ -152,8 +166,8 @@ class Aminopeptidase(ReactionClass):
 
         for p in reaction.right_participants:
             mol = p.get_mol()
-            if mol is not None and PEPTIDE_BOND_SMARTS is not None:
-                matches = mol.GetSubstructMatches(PEPTIDE_BOND_SMARTS)
+            if mol is not None and ALPHA_PEPTIDE_BOND_SMARTS is not None:
+                matches = mol.GetSubstructMatches(ALPHA_PEPTIDE_BOND_SMARTS)
                 if matches:
                     product_peptide_bonds += len(matches)
                     has_shorter_peptide = True

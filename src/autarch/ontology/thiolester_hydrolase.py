@@ -66,13 +66,10 @@ class ThiolesterHydrolase(Hydrolase):
         right_participants: list[Participant],
     ) -> ClassificationResult:
         """Evaluate one reaction orientation."""
-        parent_result = super().check_membership_impl(
-            Reaction(left_participants=left_participants, right_participants=right_participants)
-        )
-        if not parent_result.is_member:
+        if not any(participant.chebi_id == CHEBI_H2O for participant in left_participants):
             return ClassificationResult(
                 is_member=False,
-                explanation=f"Not a hydrolase in this reaction orientation: {parent_result.explanation}",
+                explanation="Thiolester hydrolases require water as a reactant",
             )
 
         if any(participant.chebi_id in {CHEBI_ATP, CHEBI_O2, CHEBI_H2O2} for participant in left_participants + right_participants):
@@ -85,11 +82,13 @@ class ThiolesterHydrolase(Hydrolase):
             participant
             for participant in left_participants
             if participant.chebi_id not in self.LEFT_SPECTATOR_CHEBIS
+            if self._is_informative_participant(participant)
         ]
         right_reactive = [
             participant
             for participant in right_participants
             if participant.chebi_id not in self.RIGHT_SPECTATOR_CHEBIS
+            if self._is_informative_participant(participant)
         ]
 
         if len(left_reactive) != 1:
@@ -133,6 +132,18 @@ class ThiolesterHydrolase(Hydrolase):
         return ClassificationResult(
             is_member=True,
             explanation="Thiolester hydrolase: hydrolytic cleavage of a thiolester bond to carboxylate and sulfur-containing products",
+        )
+
+    @staticmethod
+    def _is_informative_participant(participant: Participant) -> bool:
+        """Ignore duplicate label-only participants in generic RHEA reactions."""
+        return bool(
+            participant.chebi_id
+            or participant.smiles
+            or participant.inchi
+            or participant.polymer_type
+            or participant.linkage
+            or participant.monomer
         )
 
     @staticmethod

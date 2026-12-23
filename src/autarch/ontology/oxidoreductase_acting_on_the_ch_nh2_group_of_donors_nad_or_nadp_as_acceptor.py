@@ -21,6 +21,14 @@ from autarch.molecules import (
     CHEBI_H2O2,
 )
 
+CHEBI_METHYLAMMONIUM = "CHEBI:59338"
+CHEBI_TETRAHYDROFOLATE = "CHEBI:57453"
+CHEBI_METHYLENE_TETRAHYDROFOLATE = "CHEBI:15636"
+FOLATE_ONE_CARBON_CHEBIS = {
+    CHEBI_TETRAHYDROFOLATE,
+    CHEBI_METHYLENE_TETRAHYDROFOLATE,
+}
+
 
 class OxidoreductaseActingOnTheCHNH2GroupOfDonorsNADOrNADPAsAcceptor(Oxidoreductase):
     """oxidoreductase acting on the CH-NH2 group of donors NAD or NADP as acceptor
@@ -83,11 +91,20 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonorsNADOrNADPAsAcceptor(Oxidoreduct
                 explanation="No NAD(P)H product"
             )
 
+        if self._has_folate_one_carbon_context(reaction, label_lower):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Folate one-carbon coupling indicates a different NAD-linked amino-group redox branch",
+            )
+
         # Must release ammonia/ammonium (deamination)
         has_ammonia_product = any(
-            p.chebi_id in {CHEBI_NH3, CHEBI_NH4}
+            p.chebi_id in {CHEBI_NH3, CHEBI_NH4, CHEBI_METHYLAMMONIUM}
             for p in reaction.right_participants
-        ) or any(x in product_str for x in ["ammonia", "ammonium", "nh4", "nh3"])
+        ) or any(
+            x in product_str
+            for x in ["ammonia", "ammonium", "methylamine", "methylammonium", "nh4", "nh3"]
+        )
 
         if not has_ammonia_product:
             return ClassificationResult(
@@ -144,6 +161,12 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonorsNADOrNADPAsAcceptor(Oxidoreduct
 
         has_oxoacid = any(oa in product_str for oa in oxoacid_patterns)
 
+        if "dehydroquinate" in product_str and "amino" in substrate_str:
+            return ClassificationResult(
+                is_member=True,
+                explanation="CH-NH2 NAD(P)+ oxidoreductase: amino ulosonate dehydrogenation to dehydroquinate",
+            )
+
         # Must have either amino acid substrate OR oxoacid product
         if has_amino_acid or has_oxoacid:
             # Derive substrate name from label
@@ -161,3 +184,12 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonorsNADOrNADPAsAcceptor(Oxidoreduct
             is_member=False,
             explanation="No amino acid dehydrogenase pattern"
         )
+
+    @classmethod
+    def _has_folate_one_carbon_context(cls, reaction: Reaction, label_lower: str) -> bool:
+        chebis = {
+            participant.chebi_id
+            for participant in reaction.left_participants + reaction.right_participants
+            if participant.chebi_id
+        }
+        return bool(chebis & FOLATE_ONE_CARBON_CHEBIS) or "tetrahydrofolate" in label_lower

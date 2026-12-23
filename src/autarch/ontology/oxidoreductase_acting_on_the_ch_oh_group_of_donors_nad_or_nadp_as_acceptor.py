@@ -14,6 +14,7 @@ This classifier inherits from OxidoreductaseActingOnCHOHGroupOfDonors which hand
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.ontology.oxidoreductase_acting_on_ch_oh_group_of_donors import (
     OxidoreductaseActingOnCHOHGroupOfDonors,
+    _supported_alcohol_dehydrogenase_child_context,
 )
 from autarch.pattern_dsl import var, optional, match_patterns
 from autarch.molecules import (
@@ -107,6 +108,16 @@ class OxidoreductaseActingOnTheCHOHGroupOfDonorsNADOrNADPAsAcceptor(
             return ClassificationResult(
                 is_member=False,
                 explanation="O2 as acceptor - alcohol oxidase (EC 1.1.3), not dehydrogenase"
+            )
+
+        child_result = _supported_alcohol_dehydrogenase_child_context(reaction)
+        if child_result.is_member:
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Dehydrogenase via supported alcohol dehydrogenase context: "
+                    f"{child_result.explanation}"
+                ),
             )
 
         # Check the direction of NAD/NADP conversion

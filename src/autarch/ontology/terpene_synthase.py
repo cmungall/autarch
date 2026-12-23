@@ -7,12 +7,21 @@ by releasing diphosphate (pyrophosphate).
 Pattern: prenyl-diphosphate → terpene/terpenoid + diphosphate
 """
 
-from autarch.datamodel import ClassificationResult, Reaction
-from autarch.ontology.lyase import Lyase
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.molecules import (
+    CHEBI_ADP,
+    CHEBI_AMP,
+    CHEBI_ATP,
     CHEBI_DIPHOSPHATE,
     CHEBI_H2O,
+    CHEBI_H_PLUS,
 )
+from autarch.ontology.lipid_utils import (
+    carbon_count,
+    is_prenyl_diphosphate_like,
+    phosphate_count,
+)
+from autarch.ontology.lyase import Lyase
 
 # Prenyl diphosphate precursors
 CHEBI_DMAPP = "CHEBI:57623"  # dimethylallyl diphosphate
@@ -25,12 +34,14 @@ CHEBI_GGPP = "CHEBI:57533"  # geranylgeranyl diphosphate
 PRENYL_DIPHOSPHATES = {
     CHEBI_DMAPP,
     CHEBI_IPP,
+    "CHEBI:128769",  # isopentenyl diphosphate cache normalization
     CHEBI_GPP,
     CHEBI_FPP,
     CHEBI_GGPP,
     "CHEBI:58756",  # (2E,6E,10E)-geranylgeranyl diphosphate
     "CHEBI:57533",  # GGPP
 }
+NUCLEOTIDE_ACCEPTOR_IDS = {CHEBI_ADP, CHEBI_AMP, CHEBI_ATP}
 
 
 class TerpeneSynthase(Lyase):
@@ -62,79 +73,92 @@ class TerpeneSynthase(Lyase):
         # Use RHEA label for pattern matching (not p.name which has ChEBI generic names)
         label_lower = reaction.label.lower() if reaction.label else ""
         label_parts = label_lower.split("=")
-        substrate_str = label_parts[0] if label_parts else ""
-        product_str = label_parts[1] if len(label_parts) > 1 else ""
+        left_text = " ".join(
+            participant.name or "" for participant in reaction.left_participants
+        ).lower()
+        right_text = " ".join(
+            participant.name or "" for participant in reaction.right_participants
+        ).lower()
+        substrate_str = label_parts[0] if label_parts and label_parts[0] else left_text
+        product_str = label_parts[1] if len(label_parts) > 1 else right_text
 
         # Check for diphosphate product (hallmark of terpene synthases)
         has_ppi_product = any(
-            p.chebi_id == CHEBI_DIPHOSPHATE
-            for p in reaction.right_participants
+            p.chebi_id == CHEBI_DIPHOSPHATE for p in reaction.right_participants
         )
 
         if not has_ppi_product:
             return ClassificationResult(
                 is_member=False,
-                explanation="No diphosphate product - terpene synthases release PPi"
+                explanation="No diphosphate product - terpene synthases release PPi",
             )
 
         # Check for prenyl diphosphate substrate - ChEBI ID primary
         prenyl_substrates = [
-            p for p in reaction.left_participants
-            if p.chebi_id in PRENYL_DIPHOSPHATES
+            p
+            for p in reaction.left_participants
+            if p.chebi_id in PRENYL_DIPHOSPHATES or _is_structural_prenyl_diphosphate(p)
         ]
 
         # Fallback: check label for prenyl patterns
         prenyl_patterns = ["geranyl", "farnesyl", "isopentenyl", "dimethylallyl"]
-        has_prenyl_in_label = (
-            "diphosphate" in substrate_str and
-            any(pn in substrate_str for pn in prenyl_patterns)
+        has_prenyl_in_label = "diphosphate" in substrate_str and any(
+            pn in substrate_str for pn in prenyl_patterns
         )
 
         if not prenyl_substrates and not has_prenyl_in_label:
             return ClassificationResult(
-                is_member=False,
-                explanation="No prenyl diphosphate substrate"
+                is_member=False, explanation="No prenyl diphosphate substrate"
             )
 
         # Exclude hydrolases (use water as substrate)
-        has_water = any(
-            p.chebi_id == CHEBI_H2O
-            for p in reaction.left_participants
-        )
+        has_water = any(p.chebi_id == CHEBI_H2O for p in reaction.left_participants)
 
         if has_water:
             return ClassificationResult(
                 is_member=False,
-                explanation="Uses water as substrate - hydrolase/phosphatase"
+                explanation="Uses water as substrate - hydrolase/phosphatase",
+            )
+
+        phosphorylated_products = [
+            p
+            for p in reaction.right_participants
+            if p.chebi_id != CHEBI_DIPHOSPHATE and _has_phosphate_like_product(p)
+        ]
+        if phosphorylated_products:
+            return ClassificationResult(
+                is_member=False,
+                explanation=(
+                    "Produces an organic phosphorylated product - prenyl "
+                    "chain elongation or prenyltransferase, not terpene synthase"
+                ),
             )
 
         # Exclude chain elongation (IPP + DMAPP → GPP + PPi)
         # These produce prenyl-diphosphate products - check ChEBI ID primary
         has_prenyl_product = any(
-            p.chebi_id in PRENYL_DIPHOSPHATES
-            for p in reaction.right_participants
+            p.chebi_id in PRENYL_DIPHOSPHATES for p in reaction.right_participants
         )
 
         # Fallback: check label for prenyl product patterns
         if not has_prenyl_product:
             prenyl_product_patterns = ["geranyl", "farnesyl", "neryl"]
-            has_prenyl_product = (
-                "diphosphate" in product_str and
-                any(pn in product_str for pn in prenyl_product_patterns)
+            has_prenyl_product = "diphosphate" in product_str and any(
+                pn in product_str for pn in prenyl_product_patterns
             )
 
         if has_prenyl_product:
             return ClassificationResult(
                 is_member=False,
-                explanation="Produces prenyl-diphosphate - chain elongation prenyltransferase"
+                explanation="Produces prenyl-diphosphate - chain elongation prenyltransferase",
             )
 
         # Count non-prenyl substrates (acceptors for prenyltransferases)
         non_prenyl_substrates = [
-            p for p in reaction.left_participants
-            if p not in prenyl_substrates and
-            p.chebi_id != CHEBI_H2O and
-            p.chebi_id != CHEBI_DIPHOSPHATE
+            p
+            for p in reaction.left_participants
+            if p not in prenyl_substrates
+            and p.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS, CHEBI_DIPHOSPHATE}
         ]
 
         # Terpene synthases should have mainly prenyl-PP substrates
@@ -156,38 +180,79 @@ class TerpeneSynthase(Lyase):
                 # Nucleosides/nucleotides
                 "CHEBI:16335",  # adenosine
                 "CHEBI:58245",  # AMP
-                "CHEBI:456215",  # ADP
+                *NUCLEOTIDE_ACCEPTOR_IDS,
                 # tRNA/polymer indicators
                 "CHEBI:74411",  # generic polymer (often tRNA)
             }
 
             has_acceptor_chebi = any(
-                p.chebi_id in ACCEPTOR_CHEBI
-                for p in non_prenyl_substrates
+                p.chebi_id in ACCEPTOR_CHEBI for p in non_prenyl_substrates
             )
 
             # Acceptor patterns for label-based detection (fallback when ChEBI not in set)
             acceptor_patterns = [
                 # Proteins and peptides
-                "protein", "peptide", "cysteinyl", "cysteine", "trna", "rrna",
+                "protein",
+                "peptide",
+                "cysteinyl",
+                "cysteine",
+                "trna",
+                "rrna",
                 "polymer",
                 # Amino acids
-                "tryptophan", "tyrosine", "phenylalanine", "histidine",
-                "alanine", "glycine", "serine", "threonine",
-                "leucine", "isoleucine", "valine", "proline",
-                "methionine", "asparagine", "glutamine",
-                "aspartate", "glutamate", "lysine", "arginine",
+                "tryptophan",
+                "tyrosine",
+                "phenylalanine",
+                "histidine",
+                "alanine",
+                "glycine",
+                "serine",
+                "threonine",
+                "leucine",
+                "isoleucine",
+                "valine",
+                "proline",
+                "methionine",
+                "asparagine",
+                "glutamine",
+                "aspartate",
+                "glutamate",
+                "lysine",
+                "arginine",
                 # Nucleotides and nucleosides
-                "adenosine", "guanosine", "cytidine", "uridine", "thymidine",
-                "adenine", "guanine", "cytosine", "uracil", "thymine",
+                "adenosine",
+                "guanosine",
+                "cytidine",
+                "uridine",
+                "thymidine",
+                "adenine",
+                "guanine",
+                "cytosine",
+                "uracil",
+                "thymine",
                 # Lipids and glycerol
-                "glycerol", "glyceride", "lipid", "phospholipid",
+                "glycerol",
+                "glyceride",
+                "lipid",
+                "phospholipid",
                 # Aromatic compounds
-                "pterocarp", "flavon", "coumarin", "phenyl", "benzyl",
-                "benzoate", "hydroxybenzoate", "hydroxybenzoic",
-                "indole", "quinone", "naphtho", "naphthol",
+                "pterocarp",
+                "flavon",
+                "coumarin",
+                "phenyl",
+                "benzyl",
+                "benzoate",
+                "hydroxybenzoate",
+                "hydroxybenzoic",
+                "indole",
+                "quinone",
+                "naphtho",
+                "naphthol",
                 # Sugars
-                "glucose", "galactose", "mannose", "ribose",
+                "glucose",
+                "galactose",
+                "mannose",
+                "ribose",
             ]
 
             # Check label for acceptor patterns (not p.name)
@@ -197,18 +262,22 @@ class TerpeneSynthase(Lyase):
                 # Find which acceptor pattern matched
                 matched_acceptor = next(
                     (pat for pat in acceptor_patterns if pat in substrate_str),
-                    "unknown"
+                    "unknown",
                 )
                 return ClassificationResult(
                     is_member=False,
-                    explanation=f"Has acceptor substrate ({matched_acceptor}) - prenyltransferase not terpene synthase"
+                    explanation=f"Has acceptor substrate ({matched_acceptor}) - prenyltransferase not terpene synthase",
                 )
+            return ClassificationResult(
+                is_member=False,
+                explanation="Has a non-prenyl acceptor substrate - prenyltransferase not terpene synthase",
+            )
 
         # Multiple prenyl substrates suggests chain elongation (IPP + GPP → FPP)
         if len(prenyl_substrates) >= 2:
             return ClassificationResult(
                 is_member=False,
-                explanation="Multiple prenyl substrates - chain elongation prenyltransferase"
+                explanation="Multiple prenyl substrates - chain elongation prenyltransferase",
             )
 
         # Determine terpene type based on substrate - ChEBI ID primary, label fallback
@@ -226,6 +295,17 @@ class TerpeneSynthase(Lyase):
             elif participant.chebi_id in {CHEBI_DMAPP, CHEBI_IPP}:
                 terpene_type = "hemiterpene (C5)"
                 break
+            elif participant in prenyl_substrates:
+                carbon_total = carbon_count(participant)
+                if carbon_total == 5:
+                    terpene_type = "hemiterpene (C5)"
+                elif carbon_total == 10:
+                    terpene_type = "monoterpene (C10)"
+                elif carbon_total == 15:
+                    terpene_type = "sesquiterpene (C15)"
+                elif carbon_total == 20:
+                    terpene_type = "diterpene (C20)"
+                break
 
         # Fallback to label patterns
         if terpene_type == "unknown":
@@ -238,7 +318,17 @@ class TerpeneSynthase(Lyase):
 
         explanation = f"Terpene synthase: prenyl-PP → {terpene_type} + PPi"
 
-        return ClassificationResult(
-            is_member=True,
-            explanation=explanation
-        )
+        return ClassificationResult(is_member=True, explanation=explanation)
+
+
+def _has_phosphate_like_product(participant: Participant) -> bool:
+    """Return true for organic products that retain phosphate/diphosphate."""
+    if phosphate_count(participant) > 0:
+        return True
+    name = (participant.name or "").lower()
+    return "phosphate" in name
+
+
+def _is_structural_prenyl_diphosphate(participant: Participant) -> bool:
+    """Return true for C5-isoprenoid diphosphates, but not triphosphates."""
+    return is_prenyl_diphosphate_like(participant) and phosphate_count(participant) == 2

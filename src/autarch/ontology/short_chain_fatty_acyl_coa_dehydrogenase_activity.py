@@ -19,6 +19,9 @@ class ShortChainFattyAcylCoADehydrogenaseActivity(ReactionClass):
     EVALUATION_EVIDENCE = IDENTIFIER_FRIENDLY_EVIDENCE
     SUBSTRATE_TO_PRODUCT = {
         "CHEBI:57371": "CHEBI:57332",
+        "CHEBI:57345": "CHEBI:57344",
+        "CHEBI:57336": "CHEBI:57337",
+        "CHEBI:57338": "CHEBI:62500",
         "CHEBI:87487": "CHEBI:87488",
     }
 
@@ -34,7 +37,7 @@ class ShortChainFattyAcylCoADehydrogenaseActivity(ReactionClass):
         reverse = self._check_direction(
             left_ids=[p.chebi_id for p in reaction.right_participants if p.chebi_id],
             right_ids=[p.chebi_id for p in reaction.left_participants if p.chebi_id],
-            substrate_to_product={v: k for k, v in self.SUBSTRATE_TO_PRODUCT.items()},
+            substrate_to_product=self.SUBSTRATE_TO_PRODUCT,
             explanation="short-chain fatty acyl-CoA dehydrogenase activity: ETF-linked oxidation of a short-chain fatty acyl-CoA (reverse reaction orientation)",
         )
         if reverse.is_member:

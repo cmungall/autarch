@@ -57,7 +57,10 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInLinearAmidines(Hydrolas
                 explanation="Transport reaction - not linear amidine hydrolysis",
             )
 
-        if not any(participant.chebi_id == CHEBI_H2O for participant in reaction.left_participants):
+        if not any(
+            participant.chebi_id == CHEBI_H2O
+            for participant in reaction.left_participants
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="Linear amidine hydrolases require water as a reactant",
@@ -75,12 +78,19 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInLinearAmidines(Hydrolas
             )
 
         left_reactive = [
-            participant for participant in reaction.left_participants if participant.chebi_id != CHEBI_H2O
+            participant
+            for participant in reaction.left_participants
+            if participant.chebi_id != CHEBI_H2O
         ]
         right_reactive = reaction.right_participants
         if any(
             participant.get_mol() is None
-            for participant in left_reactive + [p for p in right_reactive if p.chebi_id not in {CHEBI_NH3, CHEBI_NH4}]
+            for participant in left_reactive
+            + [
+                p
+                for p in right_reactive
+                if p.chebi_id not in {CHEBI_NH3, CHEBI_NH4}
+            ]
         ):
             return ClassificationResult(
                 is_member=False,
@@ -90,6 +100,11 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInLinearAmidines(Hydrolas
         left_amidines = self._pattern_count(left_reactive, self.LINEAR_AMIDINE_PATTERN)
         right_amidines = self._pattern_count(right_reactive, self.LINEAR_AMIDINE_PATTERN)
         if left_amidines <= right_amidines:
+            if self._has_ureido_or_ammeline_hydrolysis(reaction):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation="Linear amidine hydrolase: ureido or ammeline hydrolysis context",
+                )
             return ClassificationResult(
                 is_member=False,
                 explanation="Linear amidine count does not decrease across the reaction",
@@ -109,7 +124,10 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInLinearAmidines(Hydrolas
                 explanation="Linear amidine hydrolase: amidine hydrolysis yields an amide-containing product",
             )
 
-        has_ammonia = any(participant.chebi_id in {CHEBI_NH3, CHEBI_NH4} for participant in right_reactive)
+        has_ammonia = any(
+            participant.chebi_id in {CHEBI_NH3, CHEBI_NH4}
+            for participant in right_reactive
+        )
         if has_ammonia and right_amides >= left_amides:
             return ClassificationResult(
                 is_member=True,
@@ -132,3 +150,42 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInLinearAmidines(Hydrolas
                 continue
             total += len(mol.GetSubstructMatches(pattern)) * max(participant.count, 1)
         return total
+
+    @staticmethod
+    def _has_ureido_or_ammeline_hydrolysis(reaction: Reaction) -> bool:
+        """Return True for tautomeric ureido/allantoate or ammeline hydrolysis."""
+        substrate_text = _side_text(reaction, 0)
+        product_text = _side_text(reaction, 1)
+        has_supported_substrate = any(
+            marker in substrate_text
+            for marker in (
+                "allantoate",
+                "ureidoglycine",
+                "methylenediurea",
+                "ammeline",
+            )
+        )
+        has_hydrolysis_product = any(
+            marker in product_text
+            for marker in (
+                "ureidoglycolate",
+                "urea",
+                "ammonium",
+                "nh4",
+                "carbon dioxide",
+                "co2",
+                "ammelide",
+            )
+        )
+        return has_supported_substrate and has_hydrolysis_product
+
+
+def _side_text(reaction: Reaction, index: int) -> str:
+    """Return normalized label text for one side of a reaction."""
+    label = (reaction.label or "").casefold()
+    if "=" in label:
+        return label.split("=", 1)[index]
+    participants = (
+        reaction.left_participants if index == 0 else reaction.right_participants
+    )
+    return " + ".join((participant.name or "").casefold() for participant in participants)

@@ -73,6 +73,11 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonorsOxygenAsAcceptor(
                 is_member=False,
                 explanation="No dioxygen reactant found",
             )
+        if self._chebi_count(reaction.left_participants, CHEBI_O2) != 1:
+            return ClassificationResult(
+                is_member=False,
+                explanation="CH-NH2 oxygen acceptor branch requires a single dioxygen reactant",
+            )
 
         if not any(participant.chebi_id == CHEBI_H2O2 for participant in reaction.right_participants):
             return ClassificationResult(
@@ -144,6 +149,15 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonorsOxygenAsAcceptor(
             for participant in participants
             if participant.chebi_id not in spectator_chebis and participant.get_mol() is not None
         ]
+
+    @staticmethod
+    def _chebi_count(participants: list[Participant], chebi_id: str) -> int:
+        """Return the stoichiometric count for a ChEBI identifier."""
+        return sum(
+            max(participant.count, 1)
+            for participant in participants
+            if participant.chebi_id == chebi_id
+        )
 
     @classmethod
     def _has_imine_forming_oxidation(

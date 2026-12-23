@@ -49,9 +49,7 @@ class CarbonSulfurLyase(Lyase):
     CS_LYASE_SUBSTRATES = [
         "cystathionine",
         "lactoylglutathione",
-        "hydroxymethylglutathione",
         "propiothetin",
-        "coenzyme m",
     ]
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
@@ -142,7 +140,7 @@ class CarbonSulfurLyase(Lyase):
         has_sam = "adenosyl-l-methionine" in left_names_str
         has_mta = "thioadenosine" in right_names_str or "methylthioadenosine" in right_names_str
 
-        if has_sam and has_mta:
+        if has_sam and has_mta and _is_single_sam_cleavage_label(left_names_str):
             return ClassificationResult(
                 is_member=True,
                 explanation="Carbon-sulfur lyase: SAM → MTA"
@@ -178,6 +176,71 @@ class CarbonSulfurLyase(Lyase):
                 explanation="Carbon-sulfur lyase: methionine γ-lyase"
             )
 
+        if (
+            "ribos-5-yl)-l-homocysteine" in left_names_str
+            and "l-homocysteine" in right_names_str
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carbon-sulfur lyase: ribosylhomocysteine cleavage",
+            )
+
+        if (
+            "s-(hydroxymethyl)glutathione" in left_names_str
+            and "glutathione" in right_names_str
+            and "formaldehyde" in right_names_str
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carbon-sulfur lyase: hydroxymethylglutathione cleavage",
+            )
+
+        if (
+            "holo-[cytochrome c]" in left_names_str
+            and "apo-[cytochrome c]" in right_names_str
+            and "heme b" in right_names_str
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carbon-sulfur lyase: cytochrome c heme-thioether cleavage",
+            )
+
+        if (
+            "cystine" in left_names_str
+            and "h2o" in left_names_str
+            and "pyruvate" in right_names_str
+            and "nh4" in right_names_str
+            and (
+                "s-sulfanyl-l-cysteine" in right_names_str
+                or "disulfanyl-l-alanine" in right_names_str
+            )
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carbon-sulfur lyase: cystine C-S cleavage with deamination",
+            )
+
+        if (
+            "3-sulfino-l-alanine" in left_names_str
+            and "h2o" in left_names_str
+            and "sulfite" in right_names_str
+            and "l-alanine" in right_names_str
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carbon-sulfur lyase: sulfinoalanine C-S cleavage",
+            )
+
+        if (
+            "hydroxypropyl-coenzyme m" in left_names_str
+            and "epoxypropane" in right_names_str
+            and "coenzyme m" in right_names_str
+        ):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Carbon-sulfur lyase: hydroxypropyl-CoM epoxide formation",
+            )
+
         # If parent said it's a lyase but no C-S specific pattern, not C-S lyase
         if parent_result.is_member:
             return ClassificationResult(
@@ -189,3 +252,9 @@ class CarbonSulfurLyase(Lyase):
             is_member=False,
             explanation=f"Not a lyase: {parent_result.explanation}"
         )
+
+
+def _is_single_sam_cleavage_label(left_names_str: str) -> bool:
+    """Return whether the label side represents one SAM substrate only."""
+    left_names_str = left_names_str.strip()
+    return " + " not in left_names_str and not left_names_str[:1].isdigit()

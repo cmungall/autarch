@@ -10,6 +10,30 @@ from autarch.ontology.reaction_diff import ReactionDiff
 from autarch.pattern_dsl import var, optional, match_patterns
 from autarch.molecules import CHEBI_H2O, h_plus, p, water
 
+STARCH_POLYSACCHARIDE_CHEBIS = {
+    "CHEBI:28017",  # starch
+    "CHEBI:28604",  # glycogen
+}
+
+ALPHA_14_GLUCAN_SUBSTRATE_MARKERS = (
+    "(1->4)-alpha-d-glucosyl",
+    "1,4-alpha-d-glucosyl",
+    "1,4-alpha-d-glucan",
+    "alpha-1,4-glucan",
+)
+
+STARCH_NAME_MARKERS = (
+    "starch",
+    "glycogen",
+    "amylose",
+    "amylopectin",
+)
+
+DISACCHARIDE_BOUNDARY_MARKERS = (
+    "sucrose",
+    "trehalose",
+)
+
 
 class AlphaAmylase(HydrolaseActingOnGlycosylBonds):
     """alpha-amylase
@@ -69,20 +93,7 @@ class AlphaAmylase(HydrolaseActingOnGlycosylBonds):
                 explanation="No water reactant - not starch hydrolysis"
             )
 
-        # Look for starch and related substrates
-
-        starch_chebi = {
-            "CHEBI:28017",  # starch
-            "CHEBI:28604",  # glycogen
-            "CHEBI:17992",  # amylose
-        }
-
-        has_starch_substrate = any(
-            p.chebi_id in starch_chebi
-            for p in reaction.left_participants
-        )
-
-        if not has_starch_substrate:
+        if not _has_alpha_14_glucan_substrate(reaction):
             return ClassificationResult(
                 is_member=False,
                 explanation="No starch or α-1,4-glucan substrate detected"
@@ -110,3 +121,33 @@ class AlphaAmylase(HydrolaseActingOnGlycosylBonds):
             explanation += " [pattern matched]"
 
         return ClassificationResult(is_member=True, explanation=explanation)
+
+
+def _has_alpha_14_glucan_substrate(reaction: Reaction) -> bool:
+    """Return true when the substrate side names a starch-like alpha-1,4 glucan."""
+    label_substrate = reaction.label.split("=", 1)[0] if reaction.label else ""
+    label_substrate_text = label_substrate.casefold()
+    if any(marker in label_substrate_text for marker in DISACCHARIDE_BOUNDARY_MARKERS):
+        return False
+    if any(
+        marker in label_substrate_text
+        for marker in STARCH_NAME_MARKERS + ALPHA_14_GLUCAN_SUBSTRATE_MARKERS
+    ):
+        return True
+
+    participant_text = " ".join(
+        participant.name or "" for participant in reaction.left_participants
+    ).casefold()
+    if any(marker in participant_text for marker in STARCH_NAME_MARKERS):
+        return True
+
+    return any(
+        participant.chebi_id in STARCH_POLYSACCHARIDE_CHEBIS
+        or (
+            participant.polymer_type == "glucan"
+            and participant.linkage == "1->4"
+            and "alpha" in (participant.monomer or "").casefold()
+            and "glucos" in (participant.monomer or "").casefold()
+        )
+        for participant in reaction.left_participants
+    )

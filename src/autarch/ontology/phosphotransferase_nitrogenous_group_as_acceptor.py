@@ -19,6 +19,8 @@ from autarch.ontology.transferase import Transferase
 
 CHEBI_PEP = "CHEBI:58702"
 CHEBI_PYRUVATE = "CHEBI:15361"
+CHEBI_ARGINYL_PROTEIN = "CHEBI:29965"
+CHEBI_PHOSPHO_ARGINYL_PROTEIN = "CHEBI:83226"
 
 
 class PhosphotransferaseNitrogenousGroupAsAcceptor(Transferase):
@@ -36,7 +38,10 @@ class PhosphotransferaseNitrogenousGroupAsAcceptor(Transferase):
         CHEBI_PEP: CHEBI_PYRUVATE,
     }
     LEFT_SPECTATOR_CHEBIS = set(DONOR_PRODUCT_PAIRS)
-    RIGHT_SPECTATOR_CHEBIS = set(DONOR_PRODUCT_PAIRS.values()) | {CHEBI_H2O, CHEBI_H_PLUS}
+    RIGHT_SPECTATOR_CHEBIS = set(DONOR_PRODUCT_PAIRS.values()) | {
+        CHEBI_H2O,
+        CHEBI_H_PLUS,
+    }
     PHOSPHORAMIDATE_PATTERN = Chem.MolFromSmarts("[n,N][P](=[O])([O])[O]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
@@ -83,10 +88,14 @@ class PhosphotransferaseNitrogenousGroupAsAcceptor(Transferase):
         left_reactive = self._drop_one_chebi(left, donor_id)
         right_reactive = self._drop_one_chebi(right, donor_product_id)
         left_reactive = [
-            participant for participant in left_reactive if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+            participant
+            for participant in left_reactive
+            if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
         ]
         right_reactive = [
-            participant for participant in right_reactive if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+            participant
+            for participant in right_reactive
+            if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
         ]
 
         if not left_reactive or not right_reactive:
@@ -95,14 +104,27 @@ class PhosphotransferaseNitrogenousGroupAsAcceptor(Transferase):
                 explanation="No substantive nitrogenous acceptor remains after removing donor phosphates",
             )
 
+        if self._is_protein_arginine_kinase_pair(left_reactive, right_reactive):
+            return ClassificationResult(
+                is_member=False,
+                explanation=(
+                    "Protein arginine kinase is a protein-residue kinase branch, "
+                    "not EC 2.7.3 nitrogenous-group acceptor chemistry"
+                ),
+            )
+
         if not any(self._has_nitrogen(participant) for participant in left_reactive):
             return ClassificationResult(
                 is_member=False,
                 explanation="No nitrogenous acceptor substrate detected",
             )
 
-        left_total_p = sum(self._phosphorus_count(participant) for participant in left_reactive)
-        right_total_p = sum(self._phosphorus_count(participant) for participant in right_reactive)
+        left_total_p = sum(
+            self._phosphorus_count(participant) for participant in left_reactive
+        )
+        right_total_p = sum(
+            self._phosphorus_count(participant) for participant in right_reactive
+        )
         if right_total_p != left_total_p + 1:
             return ClassificationResult(
                 is_member=False,
@@ -110,7 +132,9 @@ class PhosphotransferaseNitrogenousGroupAsAcceptor(Transferase):
             )
 
         left_pn_bonds = self._pattern_count(left_reactive, self.PHOSPHORAMIDATE_PATTERN)
-        right_pn_bonds = self._pattern_count(right_reactive, self.PHOSPHORAMIDATE_PATTERN)
+        right_pn_bonds = self._pattern_count(
+            right_reactive, self.PHOSPHORAMIDATE_PATTERN
+        )
         if right_pn_bonds <= left_pn_bonds:
             return ClassificationResult(
                 is_member=False,
@@ -131,22 +155,47 @@ class PhosphotransferaseNitrogenousGroupAsAcceptor(Transferase):
         left: list[Participant],
         right: list[Participant],
     ) -> tuple[str, str] | None:
-        left_ids = {participant.chebi_id for participant in left if participant.chebi_id}
-        right_ids = {participant.chebi_id for participant in right if participant.chebi_id}
+        left_ids = {
+            participant.chebi_id for participant in left if participant.chebi_id
+        }
+        right_ids = {
+            participant.chebi_id for participant in right if participant.chebi_id
+        }
         for donor_id, donor_product_id in cls.DONOR_PRODUCT_PAIRS.items():
             if donor_id in left_ids and donor_product_id in right_ids:
                 return donor_id, donor_product_id
         return None
 
     @staticmethod
-    def _drop_one_chebi(participants: list[Participant], chebi_id: str) -> list[Participant]:
+    def _is_protein_arginine_kinase_pair(
+        left: list[Participant],
+        right: list[Participant],
+    ) -> bool:
+        """Return true for arginyl-protein to phospho-arginyl-protein kinase."""
+        left_ids = {
+            participant.chebi_id for participant in left if participant.chebi_id
+        }
+        right_ids = {
+            participant.chebi_id for participant in right if participant.chebi_id
+        }
+        return (
+            CHEBI_ARGINYL_PROTEIN in left_ids
+            and CHEBI_PHOSPHO_ARGINYL_PROTEIN in right_ids
+        )
+
+    @staticmethod
+    def _drop_one_chebi(
+        participants: list[Participant], chebi_id: str
+    ) -> list[Participant]:
         """Remove one instance of a donor or spent donor."""
         remaining: list[Participant] = []
         removed = False
         for participant in participants:
             if not removed and participant.chebi_id == chebi_id:
                 if participant.count > 1:
-                    remaining.append(participant.model_copy(update={"count": participant.count - 1}))
+                    remaining.append(
+                        participant.model_copy(update={"count": participant.count - 1})
+                    )
                 removed = True
                 continue
             remaining.append(participant)

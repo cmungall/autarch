@@ -8,7 +8,16 @@ from __future__ import annotations
 from rdkit import Chem
 
 from autarch.datamodel import ClassificationResult, Participant, Reaction
-from autarch.molecules import CHEBI_COA, CHEBI_H_PLUS
+from autarch.molecules import (
+    CHEBI_COA,
+    CHEBI_H_PLUS,
+    CHEBI_NADH,
+    CHEBI_NADPH,
+    CHEBI_NADP_PLUS,
+    CHEBI_NAD_PLUS,
+    CHEBI_SAH,
+    CHEBI_SAM,
+)
 from autarch.ontology.reaction import IDENTIFIER_FRIENDLY_EVIDENCE, ReactionClass
 
 CHEBI_PANTETHEINE_4P = "CHEBI:61723"
@@ -25,6 +34,12 @@ class SAcyltransferaseActivity(ReactionClass):
     ACYL_SULFUR_PATTERN = Chem.MolFromSmarts("[CX3](=[OX1])[S;X1,X2,-]")
 
     def check_membership_impl(self, reaction: Reaction) -> ClassificationResult:
+        if _has_redox_or_sam_coupling(reaction):
+            return ClassificationResult(
+                is_member=False,
+                explanation="Redox or SAM-coupled assembly is outside simple S-acyl transfer",
+            )
+
         forward = self._check_direction(
             reaction.left_participants,
             reaction.right_participants,
@@ -111,3 +126,22 @@ class SAcyltransferaseActivity(ReactionClass):
         if mol is None or cls.ACYL_SULFUR_PATTERN is None:
             return False
         return mol.HasSubstructMatch(cls.ACYL_SULFUR_PATTERN)
+
+
+def _has_redox_or_sam_coupling(reaction: Reaction) -> bool:
+    chebi_ids = {
+        participant.chebi_id
+        for participant in reaction.left_participants + reaction.right_participants
+        if participant.chebi_id
+    }
+    return bool(
+        chebi_ids
+        & {
+            CHEBI_NAD_PLUS,
+            CHEBI_NADH,
+            CHEBI_NADP_PLUS,
+            CHEBI_NADPH,
+            CHEBI_SAM,
+            CHEBI_SAH,
+        }
+    )

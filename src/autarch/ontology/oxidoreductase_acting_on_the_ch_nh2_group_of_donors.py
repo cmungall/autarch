@@ -19,6 +19,8 @@ Previously fixed inheritance: was Oxidase (requires O2) but GO:0016645 includes
 NAD(P)-linked reactions that don't use O2. Changed to Oxidoreductase base class.
 """
 
+from typing import ClassVar
+
 from autarch.datamodel import ClassificationResult, Reaction
 from autarch.ontology.oxidoreductase import Oxidoreductase
 from autarch.pattern_dsl import var
@@ -48,6 +50,70 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonors(Oxidoreductase):
 
     GO_ID = "GO:0016638"  # oxidoreductase activity, acting on the CH-NH2 group of donors
     EC_NUMBER_PREFIX = "1.4.-.-"  # oxidoreductases acting on CH-NH2 group
+    SUPPORTED_CONTEXTS: ClassVar[
+        tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...]
+    ] = (
+        (
+            ("glutamate", "oxidized [2fe-2s]"),
+            ("glutamine", "reduced [2fe-2s]", "2-oxoglutarate"),
+            "ferredoxin-dependent glutamate synthase direction",
+        ),
+        (
+            ("glutamate", "nad(+)"),
+            ("glutamine", "2-oxoglutarate", "nadh"),
+            "NAD-linked glutamate synthase direction",
+        ),
+        (
+            ("glutamate", "nadp(+)"),
+            ("glutamine", "2-oxoglutarate", "nadph"),
+            "NADP-linked glutamate synthase direction",
+        ),
+        (
+            ("n-ethylglycine", "o2", "h2o"),
+            ("ethylamine", "glyoxylate", "h2o2"),
+            "N-ethylglycine oxidase",
+        ),
+        (
+            ("sarcosine", "o2", "h2o"),
+            ("methylamine", "glyoxylate", "h2o2"),
+            "sarcosine oxidase",
+        ),
+        (
+            ("glycine", "2 a"),
+            ("hydrogen cyanide", "2 ah2", "co2"),
+            "glycine dehydrogenase cyanide-forming direction",
+        ),
+        (
+            ("fe(iii)", "glycine", "h2o"),
+            ("fe(ii)", "glyoxylate", "nh4"),
+            "cytochrome-linked glycine dehydrogenase",
+        ),
+        (
+            ("n-methyl-l-alanine", "nadp(+)", "h2o"),
+            ("methylamine", "pyruvate", "nadph"),
+            "N-methylalanine dehydrogenase",
+        ),
+        (
+            ("lipoyl", "glycine", "h(+)"),
+            ("aminomethyldihydrolipoyl", "co2"),
+            "glycine cleavage H-protein aminomethyltransfer",
+        ),
+        (
+            ("l-aspartate", "o2"),
+            ("iminosuccinate", "h2o2"),
+            "aspartate oxidase",
+        ),
+        (
+            ("fumarate", "l-aspartate"),
+            ("iminosuccinate", "succinate"),
+            "aspartate oxidoreductase fumarate acceptor",
+        ),
+        (
+            ("oxidized [amicyanin]", "methylamine", "h2o"),
+            ("reduced [amicyanin]", "formaldehyde", "nh4"),
+            "methylamine dehydrogenase",
+        ),
+    )
 
     # Define patterns using DSL
     PATTERNS: list[Reaction] = [
@@ -75,6 +141,19 @@ class OxidoreductaseActingOnTheCHNH2GroupOfDonors(Oxidoreductase):
         - Flavin oxidase path: O2 consumption AND H2O2 production (primary indicator)
         - Dehydrogenase path: NAD(P)+ consumption AND NAD(P)H production AND ammonia release
         """
+        label_lower = reaction.label.lower() if reaction.label else ""
+        label_parts = label_lower.split("=")
+        substrate_str = label_parts[0] if label_parts else ""
+        product_str = label_parts[1] if len(label_parts) > 1 else ""
+        for substrates, products, explanation in self.SUPPORTED_CONTEXTS:
+            if all(substrate in substrate_str for substrate in substrates) and all(
+                product in product_str for product in products
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation=f"CH-NH2 oxidoreductase: {explanation}",
+                )
+
         # First check if it's an oxidoreductase
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:

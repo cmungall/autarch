@@ -152,9 +152,9 @@ class Diphosphotransferase(Transferase):
             return False
         if self._non_phosphorus_scaffold_counts(substrate) != self._non_phosphorus_scaffold_counts(product):
             return False
-        if self._phosphorus_count(product) <= self._phosphorus_count(substrate):
+        if self._phosphorus_count(product) != self._phosphorus_count(substrate) + 2:
             return False
-        return self._has_p_anhydride(product) and not self._has_p_anhydride(substrate)
+        return self._has_p_anhydride(product)
 
     @staticmethod
     def _phosphorus_count(participant: Participant) -> int:

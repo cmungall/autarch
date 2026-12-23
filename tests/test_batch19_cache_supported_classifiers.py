@@ -26,8 +26,11 @@ CHEBI_UTP = "CHEBI:46398"
 CHEBI_AMP = "CHEBI:16027"
 CHEBI_GUANOSINE = "CHEBI:16750"
 CHEBI_GUANINE = "CHEBI:16235"
+CHEBI_METHYLTHIOADENOSINE = "CHEBI:17509"
+CHEBI_ADENINE = "CHEBI:16708"
 CHEBI_PHOSPHATE = "CHEBI:16838"
 CHEBI_RIBOSE_1_PHOSPHATE = "CHEBI:57720"
+CHEBI_METHYLTHIORIBOSE_1_PHOSPHATE = "CHEBI:58533"
 CHEBI_URIDINE = "CHEBI:17568"
 CHEBI_DIHYDROCARVEOL = "CHEBI:50215"
 CHEBI_DIHYDROCARVONE = "CHEBI:23733"
@@ -36,6 +39,8 @@ CHEBI_D_GLUCONO_15_LACTONE = "CHEBI:16217"
 CHEBI_D_TYROSYL_TRNA = "CHEBI:78723"
 CHEBI_D_TYROSINE = "CHEBI:58570"
 CHEBI_TRNA = "CHEBI:78442"
+CHEBI_GLYCYL_TRNA = "CHEBI:78522"
+CHEBI_GLYCINE = "CHEBI:57305"
 
 
 class ParticipantInput(TypedDict, total=False):
@@ -98,6 +103,24 @@ def test_go_0004731_positive_purine_nucleoside_phosphorylase() -> None:
         right=[
             {"chebi_id": CHEBI_GUANINE, "name": "guanine"},
             {"chebi_id": CHEBI_RIBOSE_1_PHOSPHATE, "name": "alpha-D-ribose 1-phosphate"},
+        ],
+    )
+
+    result = cls.check_membership_impl(reaction)
+    assert result.is_member is True
+    assert "purine-nucleoside phosphorylase" in result.explanation.lower()
+
+
+def test_go_0004731_accepts_methylthioadenosine_child_branch() -> None:
+    cls = PurineNucleosidePhosphorylase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_METHYLTHIOADENOSINE, "name": "5'-S-methyl-5'-thioadenosine"},
+            {"chebi_id": CHEBI_PHOSPHATE, "name": "phosphate"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_ADENINE, "name": "adenine"},
+            {"chebi_id": CHEBI_METHYLTHIORIBOSE_1_PHOSPHATE, "name": "S-methyl-5-thio-alpha-D-ribose 1-phosphate"},
         ],
     )
 
@@ -235,6 +258,23 @@ def test_go_0051499_rejects_missing_water() -> None:
         right=[
             {"chebi_id": CHEBI_D_TYROSINE, "name": "D-tyrosine"},
             {"chebi_id": CHEBI_TRNA, "name": "tRNA", "polymer_type": PolymerType.TRNA},
+        ],
+    )
+
+    assert cls.check_membership_impl(reaction).is_member is False
+
+
+def test_go_0051499_rejects_achiral_glycyl_trna() -> None:
+    cls = DAminoacylTRNADeacylase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_GLYCYL_TRNA, "name": "glycyl-tRNA(Ala)", "polymer_type": PolymerType.TRNA},
+            {"chebi_id": CHEBI_H2O, "name": "water"},
+        ],
+        right=[
+            {"chebi_id": CHEBI_TRNA, "name": "tRNA(Ala)", "polymer_type": PolymerType.TRNA},
+            {"chebi_id": CHEBI_GLYCINE, "name": "glycine"},
+            {"chebi_id": CHEBI_H_PLUS, "name": "hydron"},
         ],
     )
 

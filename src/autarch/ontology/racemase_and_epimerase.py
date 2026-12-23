@@ -61,6 +61,16 @@ class RacemaseAndEpimerase(Isomerase):
         substrate_str = label_parts[0] if label_parts else ""
         product_str = label_parts[1] if len(label_parts) > 1 else ""
 
+        child_result = self._check_explicit_child_contexts(reaction)
+        if child_result.is_member:
+            return ClassificationResult(
+                is_member=True,
+                explanation=(
+                    "Racemase/epimerase: matched explicit child context; "
+                    f"{child_result.explanation}"
+                ),
+            )
+
         # First check if it's an isomerase
         parent_result = super().check_membership_impl(reaction)
         if not parent_result.is_member:
@@ -133,15 +143,16 @@ class RacemaseAndEpimerase(Isomerase):
             ("alpha-", "beta-"),  # alpha-D-glucose / beta-D-glucose
         ]
 
-        # Sugar epimer pairs (glucose/galactose, glucosamine/galactosamine, etc.)
-        # These are epimerizations at specific carbons, not simple L/D changes
-        sugar_epimer_pairs = [
+        # Named epimer pairs (glucose/galactose, neopterin/monapterin, etc.)
+        # These are epimerizations at specific centers, not simple L/D changes.
+        named_epimer_pairs = [
             ("glucose", "galactose"),  # C4 epimer
             ("glucuronate", "galacturonate"),  # C4 epimer
             ("glucosamine", "galactosamine"),  # C4 epimer
             ("glucosamine", "mannosamine"),  # C2 epimer
             ("glucose", "mannose"),  # C2 epimer
             ("xylose", "arabinose"),  # C4 epimer
+            ("neopterin", "monapterin"),  # pterin side-chain epimer
         ]
 
         # Use label strings for pattern matching
@@ -153,11 +164,11 @@ class RacemaseAndEpimerase(Isomerase):
                 has_stereo_naming = True
                 break
 
-        # Check for sugar epimer pairs
+        # Check for named epimer pairs
         has_epimer_pair = False
-        for sugar1, sugar2 in sugar_epimer_pairs:
-            if (sugar1 in substrate_str and sugar2 in product_str) or \
-               (sugar2 in substrate_str and sugar1 in product_str):
+        for epimer1, epimer2 in named_epimer_pairs:
+            if (epimer1 in substrate_str and epimer2 in product_str) or \
+               (epimer2 in substrate_str and epimer1 in product_str):
                 has_epimer_pair = True
                 break
 
@@ -225,7 +236,7 @@ class RacemaseAndEpimerase(Isomerase):
         if any(prefix in label_lower for prefix in ["udp-", "gdp-", "dtdp-"]):
             explanation = "Racemase/epimerase: nucleotide-sugar epimerization"
         elif has_epimer_pair:
-            explanation = "Racemase/epimerase: sugar epimerization"
+            explanation = "Racemase/epimerase: named epimerization"
 
         # Check for mandelate/lactate racemase
         if "mandelate" in label_lower:
@@ -241,3 +252,15 @@ class RacemaseAndEpimerase(Isomerase):
             explanation += " [pattern matched]"
 
         return ClassificationResult(is_member=True, explanation=explanation)
+
+    @staticmethod
+    def _check_explicit_child_contexts(reaction: Reaction) -> ClassificationResult:
+        """Check explicit child contexts that need relaxed parent bookkeeping."""
+        from autarch.ontology.racemase_and_epimerase_acting_on_amino_acids_and_derivatives import (
+            RacemaseAndEpimeraseActingOnAminoAcidsAndDerivatives,
+        )
+
+        return (
+            RacemaseAndEpimeraseActingOnAminoAcidsAndDerivatives()
+            .check_membership(reaction)
+        )

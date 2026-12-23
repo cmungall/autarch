@@ -26,16 +26,28 @@ CHEBI_THIOREDOXIN_DITHIOL = "CHEBI:29950"
 CHEBI_N1_ACETYLSPERMINE = "CHEBI:58101"
 CHEBI_SPERMINE = "CHEBI:45725"
 CHEBI_SPERMIDINE = "CHEBI:57834"
+CHEBI_NORSPERMINE = "CHEBI:58704"
+CHEBI_NORSPERMIDINE = "CHEBI:57920"
+CHEBI_DIACETYLSPERMINE = "CHEBI:58550"
+CHEBI_N1_ACETYLSPERMIDINE = "CHEBI:58324"
 CHEBI_ACETAMIDOPROPANAL = "CHEBI:30322"
 CHEBI_AMINOPROPANAL = "CHEBI:133427"
+CHEBI_4_AMINOBUTANAL = "CHEBI:58264"
+CHEBI_PROPANE_13_DIAMINE = "CHEBI:57484"
+CHEBI_3_AMINOPROPYL_4_AMINOBUTANAL = "CHEBI:58869"
+CHEBI_N_ACETAMIDOPROPYL_4_AMINOBUTANAL = "CHEBI:58858"
 CHEBI_H2O2 = "CHEBI:16240"
 CHEBI_GDP_6_DEOXY_TALOSE = "CHEBI:57638"
 CHEBI_GDP_4_DEHYDRO_RHAMNOSE = "CHEBI:57964"
 CHEBI_THYMIDINE = "CHEBI:17748"
 CHEBI_DTMP = "CHEBI:63528"
+CHEBI_DEOXYCYTIDINE = "CHEBI:15698"
+CHEBI_DCMP = "CHEBI:57566"
+CHEBI_RIBONUCLEOSIDE_5_TRIPHOSPHATE = "CHEBI:61557"
+CHEBI_RIBONUCLEOSIDE_5_DIPHOSPHATE = "CHEBI:57930"
 CHEBI_ADENOSINE = "CHEBI:16335"
-CHEBI_LATHOSTEROL = "CHEBI:134072"
-CHEBI_CHOLESTA_7_24_DIENOL = "CHEBI:147457"
+CHEBI_LATHOSTEROL = "CHEBI:17168"
+CHEBI_CHOLESTA_7_24_DIENOL = "CHEBI:16290"
 CHEBI_TETRAHYDROPTERIDINE = "CHEBI:28889"
 CHEBI_DIHYDROPTERIDINE = "CHEBI:30156"
 CHEBI_SERYL_PROTEIN = "CHEBI:29999"
@@ -123,6 +135,31 @@ def test_go_0046592_positive_polyamine_oxidase() -> None:
     assert cls.check_membership_impl(reaction).is_member is True
 
 
+def test_go_0046592_accepts_cached_polyamine_oxidase_branches() -> None:
+    cls = PolyamineOxidase()
+    cached_branches = [
+        (CHEBI_NORSPERMINE, [CHEBI_NORSPERMIDINE, CHEBI_AMINOPROPANAL]),
+        (CHEBI_SPERMIDINE, [CHEBI_4_AMINOBUTANAL, CHEBI_PROPANE_13_DIAMINE]),
+        (CHEBI_SPERMINE, [CHEBI_3_AMINOPROPYL_4_AMINOBUTANAL, CHEBI_PROPANE_13_DIAMINE]),
+        (CHEBI_DIACETYLSPERMINE, [CHEBI_ACETAMIDOPROPANAL, CHEBI_N1_ACETYLSPERMIDINE]),
+        (CHEBI_N1_ACETYLSPERMINE, [CHEBI_N_ACETAMIDOPROPYL_4_AMINOBUTANAL, CHEBI_PROPANE_13_DIAMINE]),
+    ]
+    for substrate, products in cached_branches:
+        reaction = _reaction(
+            left=[
+                {"chebi_id": substrate},
+                {"chebi_id": CHEBI_O2},
+                {"chebi_id": CHEBI_H2O},
+            ],
+            right=[
+                {"chebi_id": products[0]},
+                {"chebi_id": products[1]},
+                {"chebi_id": CHEBI_H2O2},
+            ],
+        )
+        assert cls.check_membership_impl(reaction).is_member is True
+
+
 def test_go_0046592_rejects_wrong_polyamine_branch() -> None:
     cls = PolyamineOxidase()
     reaction = _reaction(
@@ -166,6 +203,22 @@ def test_go_0019136_positive_deoxynucleoside_kinase() -> None:
         right=[
             {"chebi_id": CHEBI_DTMP},
             {"chebi_id": CHEBI_ADP},
+            {"chebi_id": CHEBI_H_PLUS},
+        ],
+    )
+    assert cls.check_membership_impl(reaction).is_member is True
+
+
+def test_go_0019136_accepts_deoxycytidine_kinase_generic_ntp_branch() -> None:
+    cls = DeoxynucleosideKinase()
+    reaction = _reaction(
+        left=[
+            {"chebi_id": CHEBI_DEOXYCYTIDINE},
+            {"chebi_id": CHEBI_RIBONUCLEOSIDE_5_TRIPHOSPHATE},
+        ],
+        right=[
+            {"chebi_id": CHEBI_DCMP},
+            {"chebi_id": CHEBI_RIBONUCLEOSIDE_5_DIPHOSPHATE},
             {"chebi_id": CHEBI_H_PLUS},
         ],
     )

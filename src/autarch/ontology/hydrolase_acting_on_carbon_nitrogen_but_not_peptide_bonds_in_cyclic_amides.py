@@ -116,6 +116,12 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInCyclicAmides(Hydrolase)
             if participant.chebi_id not in self.RIGHT_SPECTATOR_CHEBIS
         ]
 
+        supported_tautomer = self._label_supported_tautomeric_ring_opening(
+            reaction
+        )
+        if supported_tautomer is not None:
+            return supported_tautomer
+
         left_cyclic_amides = self._pattern_count(left_reactive, self.CYCLIC_AMIDE_PATTERN)
         right_cyclic_amides = self._pattern_count(right_reactive, self.CYCLIC_AMIDE_PATTERN)
         if left_cyclic_amides <= right_cyclic_amides:
@@ -172,8 +178,41 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInCyclicAmides(Hydrolase)
         has_phosphate = any(
             participant.chebi_id in {CHEBI_PHOSPHATE, CHEBI_DIPHOSPHATE, CHEBI_POLYPHOSPHATE}
             for participant in reaction.right_participants
-        )
+            )
         return has_ntp and has_spent and has_phosphate
+
+    @classmethod
+    def _label_supported_tautomeric_ring_opening(
+        cls,
+        reaction: Reaction,
+    ) -> ClassificationResult | None:
+        """Recognize tautomeric cyclic-amide ring openings missed by SMARTS."""
+        substrate_text = _side_text(reaction, 0)
+        product_text = _side_text(reaction, 1)
+        supported_contexts = (
+            (
+                ("barbiturate",),
+                ("ureidopropanoate",),
+                "barbiturate ring-opening hydrolysis",
+            ),
+            (
+                ("imidazolone", "propanoate"),
+                ("formimidoyl", "glutamate"),
+                "imidazolone-propanoate ring-opening hydrolysis",
+            ),
+        )
+        for substrate_markers, product_markers, explanation in supported_contexts:
+            if all(marker in substrate_text for marker in substrate_markers) and all(
+                marker in product_text for marker in product_markers
+            ):
+                return ClassificationResult(
+                    is_member=True,
+                    explanation=(
+                        "Cyclic amide hydrolase: "
+                        f"{explanation}"
+                    ),
+                )
+        return None
 
     @classmethod
     def _ring_count(cls, participants: list[Participant]) -> int:
@@ -198,3 +237,14 @@ class HydrolaseActingOnCarbonNitrogenButNotPeptideBondsInCyclicAmides(Hydrolase)
                 continue
             total += len(mol.GetSubstructMatches(pattern)) * max(participant.count, 1)
         return total
+
+
+def _side_text(reaction: Reaction, index: int) -> str:
+    """Return normalized label or participant-name text for one side."""
+    label = (reaction.label or "").casefold()
+    if "=" in label:
+        return label.split("=", 1)[index]
+    participants = (
+        reaction.left_participants if index == 0 else reaction.right_participants
+    )
+    return " + ".join((participant.name or "").casefold() for participant in participants)

@@ -10,7 +10,7 @@ These enzymes catalyze the oxidation of H2:
 
 import re
 
-from autarch.datamodel import ClassificationResult, Reaction
+from autarch.datamodel import ClassificationResult, Participant, Reaction
 from autarch.ontology.oxidoreductase import Oxidoreductase
 
 # Molecular hydrogen
@@ -38,52 +38,40 @@ class OxidoreductaseActingOnHydrogen(Oxidoreductase):
         """Check if reaction is a hydrogenase (H2 as donor).
 
         Strategy:
-        1. Must be an oxidoreductase (parent class check)
-        2. Must have molecular hydrogen (H2) as a reactant
+        1. Must have molecular hydrogen (H2) as a reactant/donor
+        2. Product-only H2 evolution is not enough
         This is a very specific class: H2 is the defining substrate.
         """
-        # First check if it's an oxidoreductase
-        parent_result = super().check_membership_impl(reaction)
-        if not parent_result.is_member:
+        # Check for molecular hydrogen as reactant (donor)
+        if _has_h2(reaction.left_participants) or _label_has_h2_donor(reaction):
+            return ClassificationResult(
+                is_member=True,
+                explanation="Hydrogenase: molecular hydrogen (H2) as electron donor",
+            )
+
+        if _has_h2(reaction.right_participants):
             return ClassificationResult(
                 is_member=False,
-                explanation=f"Not an oxidoreductase: {parent_result.explanation}",
-            )
-
-        # Check for molecular hydrogen as reactant (donor)
-        has_h2_reactant = any(
-            p.chebi_id == CHEBI_H2
-            for p in reaction.left_participants
-        )
-
-        if has_h2_reactant:
-            return ClassificationResult(
-                is_member=True,
-                explanation="Hydrogenase: molecular hydrogen (H2) as electron donor"
-            )
-
-        # Also check for H2 as product (reverse hydrogenase / H2-evolving)
-        has_h2_product = any(
-            p.chebi_id == CHEBI_H2
-            for p in reaction.right_participants
-        )
-
-        if has_h2_product:
-            return ClassificationResult(
-                is_member=True,
-                explanation="Hydrogenase: molecular hydrogen (H2) as product (reverse direction)"
-            )
-
-        # Check label for "dihydrogen" as a standalone word (the chemical name for H2)
-        # Must avoid matching compound names like "dihydrogenistein"
-        label_lower = reaction.label.lower() if reaction.label else ""
-        if re.search(r'\bdihydrogen\b', label_lower):
-            return ClassificationResult(
-                is_member=True,
-                explanation="Hydrogenase: label contains dihydrogen"
+                explanation="Molecular hydrogen is a product, not the donor",
             )
 
         return ClassificationResult(
             is_member=False,
-            explanation="No molecular hydrogen (H2) detected as reactant or product"
+            explanation="No molecular hydrogen (H2) donor detected",
         )
+
+
+def _has_h2(participants: list[Participant]) -> bool:
+    """Return True when participants include molecular hydrogen."""
+    return any(participant.chebi_id == CHEBI_H2 for participant in participants)
+
+
+def _label_has_h2_donor(reaction: Reaction) -> bool:
+    """Return True when the reaction label places H2/dihydrogen on the donor side."""
+    if not reaction.label or "=" not in reaction.label:
+        return False
+    left_label = reaction.label.split("=", maxsplit=1)[0].lower()
+    return any(
+        re.fullmatch(r"(?:\d+\s+)?(?:h2|dihydrogen)", term.strip())
+        for term in left_label.split("+")
+    )

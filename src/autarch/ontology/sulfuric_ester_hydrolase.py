@@ -97,21 +97,27 @@ class SulfuricEsterHydrolase(Hydrolase):
             participant
             for participant in left
             if participant.chebi_id not in {CHEBI_H2O, CHEBI_H_PLUS}
+            if self._is_informative_participant(participant)
         ]
         right_reactive = [
             participant
             for participant in right
             if participant.chebi_id != CHEBI_H_PLUS
+            if self._is_informative_participant(participant)
         ]
-        if any(participant.get_mol() is None for participant in left_reactive + right_reactive):
-            return ClassificationResult(
-                is_member=False,
-                explanation="Missing structural information for sulfuric ester hydrolysis",
-            )
 
-        left_sulfate_esters = [participant for participant in left_reactive if self._is_sulfate_ester(participant)]
-        right_sulfate_esters = [participant for participant in right_reactive if self._is_sulfate_ester(participant)]
-        if not left_sulfate_esters or len(right_sulfate_esters) >= len(left_sulfate_esters):
+        left_sulfate_ester_count = sum(
+            self._sulfate_ester_count(participant) * max(participant.count, 1)
+            for participant in left_reactive
+        )
+        right_sulfate_ester_count = sum(
+            self._sulfate_ester_count(participant) * max(participant.count, 1)
+            for participant in right_reactive
+        )
+        if (
+            left_sulfate_ester_count == 0
+            or right_sulfate_ester_count >= left_sulfate_ester_count
+        ):
             return ClassificationResult(
                 is_member=False,
                 explanation="No sulfuric ester bond is hydrolyzed",
@@ -136,11 +142,25 @@ class SulfuricEsterHydrolase(Hydrolase):
 
     @classmethod
     def _is_sulfate_ester(cls, participant: Participant) -> bool:
-        if participant.is_sulfamate():
-            return False
+        return cls._sulfate_ester_count(participant) > 0
+
+    @classmethod
+    def _sulfate_ester_count(cls, participant: Participant) -> int:
         mol = participant.get_mol()
-        return mol is not None and cls.SULFATE_ESTER_PATTERN is not None and mol.HasSubstructMatch(
-            cls.SULFATE_ESTER_PATTERN
+        if mol is None or cls.SULFATE_ESTER_PATTERN is None:
+            return 0
+        return len(mol.GetSubstructMatches(cls.SULFATE_ESTER_PATTERN))
+
+    @staticmethod
+    def _is_informative_participant(participant: Participant) -> bool:
+        """Ignore duplicate label-only participants in generic RHEA reactions."""
+        return bool(
+            participant.chebi_id
+            or participant.smiles
+            or participant.inchi
+            or participant.polymer_type
+            or participant.linkage
+            or participant.monomer
         )
 
     @staticmethod
